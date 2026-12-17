@@ -83,6 +83,7 @@ inline void estrella(FiguraBuilder& b, float lado) {
 
 // Orden: "<FIGURA> <p1> [p2] [H|A]". H = horario (por defecto), A = antihorario.
 //   CUADRADO 30 | TRIANGULO 25 | RECTANGULO 30 20 | CIRCULO 15 | POLIGONO 6 20 | ESTRELLA 25
+//   Pruebas sueltas: RECTA 30 | GIRO 90
 // Modifica la línea (usa strtok). Devuelve false si no reconoce la orden o los números.
 inline bool desdeOrden(char* linea, Figura& salida) {
   char* tok[5]; uint8_t n = 0;
@@ -102,6 +103,8 @@ inline bool desdeOrden(char* linea, Figura& salida) {
   else if (!strcmp(f, "TRIANGULO")) triangulo(b, p1);
   else if (!strcmp(f, "CIRCULO")) circulo(b, p1);
   else if (!strcmp(f, "ESTRELLA")) estrella(b, p1);
+  else if (!strcmp(f, "RECTA")) b.avanzar(p1);
+  else if (!strcmp(f, "GIRO")) b.girar(p1);
   else if (!strcmp(f, "RECTANGULO")) { if (p2 <= 0) return false; rectangulo(b, p1, p2); }
   else if (!strcmp(f, "POLIGONO")) {
     uint8_t lados = (uint8_t)p1;

@@ -13,8 +13,10 @@ const TIPOS = {
   circulo: { etiqueta: 'Círculo', medidas: { radio: 15 } },
   poligono: { etiqueta: 'Polígono', medidas: { lados: 6, lado: 20 } },
   estrella: { etiqueta: 'Estrella', medidas: { lado: 25 } },
+  recta: { etiqueta: 'Prueba: recta', medidas: { largo: 30 } },
+  giro: { etiqueta: 'Prueba: giro', medidas: { grados: 90 } },
 };
-const UNIDAD = { lados: '' };
+const UNIDAD = { lados: '', grados: ' (°)' };
 
 let estado = { conectado: false };          // lo último que mandó el servidor
 let seg = null;                              // seguimiento de la figura en curso
@@ -123,7 +125,7 @@ function pintarConexion(aviso) {
 function pintarEstado() {
   if (!estado.conectado) return;
   const fig = seg?.figura || elegida;
-  $('figura-nombre').textContent = fig ? `${fig.nombre} cm` : 'Elige una figura';
+  $('figura-nombre').textContent = fig ? (fig.tipo === 'giro' ? fig.nombre : `${fig.nombre} cm`) : 'Elige una figura';
   const texto = $('estado-texto');
   let t = 'El carro está quieto. Elige una figura y pulsa Dibujar.', tono = '';
   if (previa) t = 'Así la dibujaría el carro. Nada se movió todavía.';
@@ -176,7 +178,7 @@ function armarPanel() {
     const unidad = UNIDAD[nombre] ?? ' (cm)';
     l.innerHTML = `<span class="campo-etiqueta">${nombre[0].toUpperCase() + nombre.slice(1)}${unidad}</span>`;
     const i = document.createElement('input');
-    Object.assign(i, { className: 'campo', type: 'number', min: nombre === 'lados' ? 3 : 1, max: nombre === 'lados' ? 10 : 200, step: nombre === 'lados' ? 1 : 0.5, value: valor });
+    Object.assign(i, { className: 'campo', type: 'number', min: nombre === 'lados' ? 3 : 1, max: nombre === 'lados' ? 10 : (nombre === 'grados' ? 720 : 200), step: nombre === 'lados' ? 1 : 0.5, value: valor });
     i.addEventListener('input', () => { pedido.medidas[nombre] = Number(i.value); pedido.texto = null; pedirVistaPrevia(); });
     l.append(i); med.append(l);
   }

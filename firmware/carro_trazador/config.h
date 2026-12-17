@@ -33,6 +33,9 @@ const float V_FINAL = 3.4f;        // cm/s en el último tramo, como en el log
 const float V_INICIO = 2.0f;       // cm/s al arrancar
 const float RAMPA = 3.0f;          // cm/s²
 const float ZONA_LENTA = 3.0f;     // cm antes del final
+// Corte anticipado (Robot.ino): se apaga un poco antes porque el carro sigue por inercia.
+const float CORTE_AVANCE = 0.15f;  // cm
+const float CORTE_GIRO = 0.10f;    // cm de cada rueda (también en arcos)
 const unsigned long PAUSA_TRAMO = 650;   // ms entre tramos
 const unsigned long T_FRENO = 250;       // ms con freno antes de apagar salidas
 const unsigned long T_SERVO = 700;       // ms para que la pluma termine de moverse

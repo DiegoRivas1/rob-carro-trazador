@@ -84,3 +84,9 @@ def test_repetir_log_pinta_los_cuatro_lados():
     x, y, _ = seg.pose
     assert math.hypot(x, y) < 1.0  # el log cierra el cuadrado a menos de 1 cm
     assert len(seg.rastro) > 100
+
+
+def test_pruebas_sueltas():
+    giro = director.desde_texto("giro 90")
+    assert [t.nombre for t in giro.tramos] == ["giro derecha"] and giro.orden_serie() == "FIG GIRO 90 H"
+    assert director.desde_texto("recta 30").orden_serie() == "FIG RECTA 30 H"

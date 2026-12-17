@@ -75,6 +75,8 @@ class Figura:
     def nombre(self) -> str:
         if self.tipo == "poligono":
             return f"Polígono de {self.parametros[0]:g} lados de {self.parametros[1]:g}"
+        if self.tipo == "giro":
+            return f"Giro de {self.parametros[0]:g}°"
         p = " × ".join(f"{v:g}" for v in self.parametros)
         etiqueta = ETIQUETAS.get(self.tipo, self.tipo.title())
         return f"{etiqueta} {p}"
@@ -178,6 +180,7 @@ def _estrella(b: FiguraBuilder, p: tuple[float, ...]) -> None:
 ETIQUETAS = {
     "cuadrado": "Cuadrado", "triangulo": "Triángulo", "rectangulo": "Rectángulo",
     "circulo": "Círculo", "poligono": "Polígono", "estrella": "Estrella",
+    "recta": "Recta", "giro": "Giro",
 }
 
 # nombre -> (parámetros que pide, receta, validación)
@@ -188,6 +191,9 @@ RECETAS: dict[str, tuple[tuple[str, ...], Receta]] = {
     "circulo": (("radio",), lambda b, p: b.arco(p[0], 360)),
     "poligono": (("lados", "lado"), lambda b, p: _poligono(b, int(p[0]), p[1])),
     "estrella": (("lado",), _estrella),
+    # pruebas sueltas para calibrar el carro
+    "recta": (("largo",), lambda b, p: b.avanzar(p[0])),
+    "giro": (("grados",), lambda b, p: b.girar(p[0])),
 }
 
 SINONIMOS = {"circunferencia": "circulo", "hexagono": "poligono:6", "pentagono": "poligono:5",
@@ -214,6 +220,8 @@ class DirectorFiguras:
         parametros = tuple(float(p) for p in parametros[: len(nombres)])
         if any(p <= 0 for p in parametros):
             raise ValueError("Las medidas tienen que ser mayores que cero.")
+        if tipo == "giro" and parametros[0] > 720:
+            raise ValueError("Un giro de prueba va hasta 720°.")
         if tipo == "poligono" and not 3 <= parametros[0] <= 10:
             raise ValueError("Un polígono va de 3 a 10 lados.")
         b = FiguraBuilder(tipo, *parametros).horario(horario)

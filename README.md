@@ -9,9 +9,8 @@ en Python que muestra en vivo, desde el monitor serie, por dónde va el carro so
 
 ```
 firmware/
-  original/Robot.ino             carro.c tal como lo teníamos (solo el cuadrado de 30 cm)
   carro_trazador/                firmware completo con figuras (patrón Builder)
-    config.h                     pines, medidas del carro, ganancias y pluma (valores de Robot.ino)
+    config.h                     pines, medidas del carro, ganancias y pluma
     figuras.h                    Tramo, Figura, FiguraBuilder y Director
     carro_trazador.ino           ejecución por tramos, PID por rueda, odometría y log
 datos/cuadrado_horario_01.txt    log real del cuadrado de 30 cm (sirve para probar sin carro)
@@ -50,6 +49,7 @@ FiguraBuilder("mi_figura", 30).avanzar(30).girar(90).arco(10, 180).construir()
 ```
 
 Figuras incluidas: cuadrado, triángulo, rectángulo, círculo, polígono (3 a 10 lados) y estrella.
+Además hay dos pruebas sueltas para calibrar: `RECTA 30` (solo avanza) y `GIRO 90` (solo gira).
 Para agregar una, escribe su receta en los dos lados: `Director` en `figuras.h` y `RECETAS` en `figuras.py`.
 
 ## Conexiones
@@ -71,8 +71,23 @@ Medidas: rueda de 4,3 cm de diámetro, 1021 / 1048 pulsos por vuelta (izquierda 
 3. Prueba en el monitor serie del IDE (115200 baudios, "Nueva línea"): escribe `?` y debe responder `LISTO carro_trazador v1`.
 4. Cierra el monitor serie del IDE antes de abrir la página.
 
-Todos los valores de `config.h` salen de `Robot.ino`: pines, signos de los encoders, `C`, `N`, `B`, `kp = 6`, `ki = 12`,
-el impulso para arrancar los giros y la corrección de la rueda adelantada. Si recalibran algo, se cambia solo ahí.
+Todos los valores de `config.h` salen de nuestro `carro.c` anterior (`Robot.ino`, queda en el historial del repo):
+pines, signos de los encoders, `C`, `N`, `B`, `kp = 6`, `ki = 12`, `kd = 0`, el impulso para arrancar los giros,
+la corrección de la rueda adelantada y el corte anticipado. Si recalibran algo, se cambia solo ahí.
+
+## Calibrar los giros (antes de dibujar)
+
+El firmware no mide el ángulo directamente: lo calcula con los encoders, `ángulo = (dR − dL) / B`, y corta un poco antes
+porque el carro sigue por inercia. Si las ruedas patinan o `B` no es exacto, el giro real no sale de 90°.
+
+1. Pega una cinta en el piso alineada con el carro y manda **Prueba: giro** de 360° (`FIG GIRO 360 H`).
+2. Si el carro **gira de menos** (no vuelve a la cinta), **sube `B`** en `config.h`; si **gira de más**, bájalo.
+   La regla: `B_nuevo = B × ángulo_que_querías / ángulo_que_hizo`. Ejemplo: pediste 360° y giró 340° → `B = 13,5 × 360/340 = 14,3`.
+3. Repite con `FIG GIRO 90 H` y con `FIG GIRO 90 A` (a la izquierda): si un lado sale distinto, revisa el impulso
+   (`IMPULSO_ATRAS`, `IMPULSO_ADELANTE`) o el suelo.
+4. Para las rectas, **Prueba: recta** de 30 cm (`FIG RECTA 30`) y mide con regla. Si avanza de menos, sube
+   `CM_POR_PULSO` en la misma proporción.
+5. Recién entonces, el cuadrado: las esquinas deben cerrar a menos de 1 cm, como en `datos/cuadrado_horario_01.txt`.
 
 Órdenes por el monitor serie (115200 baudios, una por línea):
 
@@ -85,23 +100,34 @@ el impulso para arrancar los giros y la corrección de la rueda adelantada. Si r
 | `Z` | reinicia la odometría |
 | `?` | responde `LISTO carro_trazador v1` |
 
-El log sigue igual que en `carro.c` (`ms,nL,nR,x,y,theta,…`, `TRAMO k avance`, `STOP meta`, `SALIDAS OFF`), así la
-página funciona con los dos firmwares. Con `Robot.ino` solo se puede dibujar el cuadrado de 30 cm horario (orden `T`),
-y acepta una sola orden por reinicio: pulsa reset en el Arduino entre una prueba y otra.
+El log tiene el mismo formato que el de `carro.c` (`ms,nL,nR,x,y,theta,…`, `TRAMO k avance`, `STOP meta`, `SALIDAS OFF`),
+por eso el log viejo del cuadrado sirve para probar la página sin el carro.
 
 La pluma se supone en el centro del eje de las ruedas. Si está adelantada, el dibujo sale desplazado en los giros.
 
 ## Página
 
-Necesita Python 3.10 o más nuevo. En Windows (PowerShell):
+Necesita Python 3.10 o más nuevo.
+
+**Si PowerShell dice que `python` no se reconoce**, Python no está instalado o no está en el PATH:
+
+- Prueba primero con el lanzador de Windows: `py --version`. Si responde, usa `py` en lugar de `python` abajo.
+- Si tampoco existe, instálalo: `winget install Python.Python.3.12`, o desde python.org marcando
+  **"Add python.exe to PATH"**. Cierra y vuelve a abrir PowerShell.
+
+Luego, en PowerShell:
 
 ```powershell
 cd app
-python -m venv .venv
+py -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python -m trazador            # abre http://127.0.0.1:8000 en el navegador
 ```
+
+Si `Activate.ps1` dice que la ejecución de scripts está deshabilitada, ejecuta una vez
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` y vuelve a activar. Otra opción es no activar nada y usar
+`.venv\Scripts\python.exe -m pip install -r requirements.txt` y `.venv\Scripts\python.exe -m trazador`.
 
 En Linux o macOS es igual, activando con `source .venv/bin/activate`.
 
@@ -116,7 +142,7 @@ Aparece el puerto "demo"; conéctate y pulsa Dibujar.
 ### Uso
 
 1. Conecta el carro por USB, elige su puerto a la izquierda y pulsa **Conectar**.
-   La placa muestra qué firmware respondió (`carro_trazador v1` o `carro.c original`).
+   La placa debe decir `carro_trazador v1`.
 2. **Molde:** elige una foto o dibujo de la figura; se ajusta al tamaño de la figura y se ve detrás con la transparencia que elijas.
 3. Elige la figura y sus medidas, o escríbela ("hexágono 20", "círculo 15 antihorario"): el Director decide cuál es.
 4. **Ver cómo la dibuja:** simula el recorrido y las velocidades de cada rueda, sin mover el carro.

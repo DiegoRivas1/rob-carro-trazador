@@ -1,11 +1,13 @@
 // carro_trazador: carro diferencial (L298N + 2 encoders) que dibuja figuras con una pluma en servo.
 //
-// Parte de carro.c (firmware/original/Robot.ino): mismo control PID por rueda, misma odometría,
+// Parte de carro.c (Robot.ino, en el historial del repo): mismo control PID por rueda, misma odometría,
 // mismo log CSV y los mismos mensajes (TRAMO, STOP meta, SALIDAS OFF), así la app de la PC lee los dos.
 // Lo nuevo: la figura ya no está fija como "CUADRADO30"; la arma el Director con el FiguraBuilder.
 //
 // Órdenes por el puerto serie (115200, una por línea):
 //   FIG CUADRADO 30 H     dibuja (también TRIANGULO, RECTANGULO a b, CIRCULO r, POLIGONO n lado, ESTRELLA)
+//   FIG GIRO 90 H         prueba suelta: solo gira 90° (para calibrar B)
+//   FIG RECTA 30          prueba suelta: solo avanza 30 cm (para calibrar los cm por pulso)
 //   .                     latido de la PC; sin latido por 850 ms el carro se detiene
 //   !                     parada inmediata
 //   U / L                 pluma arriba / abajo (en reposo)
@@ -96,7 +98,7 @@ bool referencias(const long n[2], float dt) {
     kL = t.b > 0 ? 1 - r : 1 + r;   // antihorario: la derecha va más rápido
     kR = t.b > 0 ? 1 + r : 1 - r;
   }
-  if (falta <= 0) return true;
+  if (falta <= (t.tipo == AVANCE ? CORTE_AVANCE : CORTE_GIRO)) return true;
   float destino = falta < ZONA_LENTA ? V_FINAL : V_CRUCERO;
   vObjetivo = vObjetivo < destino ? min(destino, vObjetivo + RAMPA * dt) : destino;
   ref[0] = vObjetivo * kL; ref[1] = vObjetivo * kR;
@@ -171,7 +173,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(encA[0]), izquierda, RISING);
   attachInterrupt(digitalPinToInterrupt(encA[1]), derecha, RISING);
   servo.attach(PIN_SERVO); pluma(ANGULO_ARRIBA);
-  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA"));
+  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA RECTA GIRO"));
   Serial.print(F("Separacion (cm) = ")); Serial.println(B);
   Serial.println(F("ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"));
   tiempo = millis();
