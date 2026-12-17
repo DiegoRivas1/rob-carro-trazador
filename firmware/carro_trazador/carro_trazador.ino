@@ -6,6 +6,7 @@
 //
 // Órdenes por el puerto serie (115200, una por línea):
 //   FIG CUADRADO 30 H     dibuja (también TRIANGULO, RECTANGULO a b, CIRCULO r, POLIGONO n lado, ESTRELLA)
+//   FIG TEXTO ROBOTICA 12 escribe en mayúsculas con rectas (letras A B C I O R T), 12 cm de alto
 //   FIG GIRO 90 H         prueba suelta: solo gira 90° (para calibrar B); con D_PLUMA la punta gira en su sitio
 //   FIG RECTA 30          prueba suelta: solo avanza 30 cm (para calibrar los cm por pulso)
 //   .                     latido de la PC; sin latido por 850 ms el carro se detiene
@@ -22,13 +23,19 @@
 #include <util/atomic.h>
 #include "config.h"
 #include "figuras.h"
+#include "texto.h"
 
 volatile long ticks[2];
 Servo servo;
 
 Figura figura;
 uint8_t tramo;            // tramo de la figura (lo que dibuja la punta del plumón)
-uint8_t sub, nPaso;       // sub-paso dentro del tramo y número de paso del carro
+uint8_t sub;              // sub-paso dentro del tramo
+uint16_t nPaso;           // número de paso del carro
+GeneradorTexto generador; // para FIG TEXTO: los tramos se generan uno por uno
+bool esTexto;
+Tramo actual;             // tramo de la figura en curso
+bool hayActual;
 // Un paso es lo que hace el centro entre las ruedas: un tramo de la figura, o una maniobra
 // con el plumón arriba para dejar la punta en la esquina (ver D_PLUMA en config.h).
 struct Paso { Tramo t; bool abajo; };
@@ -107,8 +114,18 @@ float radioEje(float R, float b) { return sqrt(R * R - D_PLUMA * D_PLUMA) + (b <
 // Paso del carro para (tramo, sub). Avance: igual, plumón abajo. Arco de radio R: el centro de las
 // ruedas va por un radio √(R² − d²) y la punta, a d del eje, queda sobre el radio R. Giro, con el
 // plumón arriba: mover d (retroceder si el plumón va detrás), girar y deshacer ese movimiento.
+// Tramos de la figura, uno por uno: de la lista de la figura o del generador de texto.
+void reiniciarFuente() { tramo = 0; if (esTexto) generador.reiniciar(); }
+bool siguienteTramo(Tramo& t) {
+  if (esTexto) return generador.siguiente(t);
+  if (tramo >= figura.n) return false;
+  t = figura.tramos[tramo++];
+  return true;
+}
+
 Paso calcularPaso() {
-  const Tramo& f = figura.tramos[tramo];
+  const Tramo& f = actual;
+  if (f.tipo == MOVER) return {{AVANCE, f.a, 0}, false};
   if (f.tipo == AVANCE) return {f, true};
   if (f.tipo == ARCO) return {{ARCO, radioEje(f.a, f.b), f.b}, true};
   if (subpasos(f) == 1) return {f, false};
@@ -116,17 +133,23 @@ Paso calcularPaso() {
   float s1, s2; maniobra(f.a, s1, s2);
   return {{AVANCE, sub == 0 ? s1 : s2, 0}, false};
 }
-uint8_t totalPasos() { uint8_t s = 0; for (uint8_t i = 0; i < figura.n; i++) s += subpasos(figura.tramos[i]); return s; }
+uint16_t totalPasos() {
+  uint16_t s = 0; Tramo t;
+  reiniciarFuente();
+  while (siguienteTramo(t)) s += subpasos(t);
+  reiniciarFuente();
+  return s;
+}
 
 void comenzarTramo(const long n[2], unsigned long t);
 // Prepara el paso siguiente: primero mueve el plumón si hace falta, luego arranca.
 void prepararPaso(const long n[2], unsigned long t) {
-  if (tramo >= figura.n) { terminar(F("FIGURA FIN")); return; }
+  if (!hayActual) { terminar(F("FIGURA FIN")); return; }
   paso = calcularPaso();
   if (paso.abajo != plumaAbajo) { pluma(paso.abajo); marca = t; estado = MOVIENDO_PLUMA; }
   else comenzarTramo(n, t);
 }
-void avanzarPaso() { nPaso++; if (++sub >= subpasos(figura.tramos[tramo])) { sub = 0; tramo++; } }
+void avanzarPaso() { nPaso++; if (++sub >= subpasos(actual)) { sub = 0; hayActual = siguienteTramo(actual); } }
 
 void comenzarTramo(const long n[2], unsigned long t) {
   base[0] = n[0]; base[1] = n[1];
@@ -195,6 +218,16 @@ void control(float dt, unsigned long t) {
 bool armarFigura(const char* orden) {
   char copia[sizeof(guardada)];
   strncpy(copia, orden, sizeof(copia) - 1); copia[sizeof(copia) - 1] = 0;
+  esTexto = !strncmp(copia, "TEXTO ", 6);
+  if (esTexto) {                       // TEXTO ROBOTICA 12
+    char* palabra = strtok(copia + 6, " ");
+    char* alto = strtok(nullptr, " ");
+    if (!palabra || !alto || !generador.preparar(palabra, atof(alto))) {
+      Serial.println(F("ERROR texto: letras A B C I O R T, hasta 10, y la altura en cm")); return false;
+    }
+    strncpy(figura.nombre, "TEXTO", sizeof(figura.nombre)); figura.n = 0;
+    return true;
+  }
   if (!Director::desdeOrden(copia, figura)) { Serial.println(F("ERROR figura")); return false; }
   for (uint8_t i = 0; i < figura.n; i++)
     if (figura.tramos[i].tipo == ARCO && (figura.tramos[i].a <= fabs(D_PLUMA) || radioEje(figura.tramos[i].a, figura.tramos[i].b) <= 1)) {
@@ -206,7 +239,9 @@ bool armarFigura(const char* orden) {
 void iniciarFigura(const char* orden, unsigned long t) {
   if (!armarFigura(orden)) return;
   Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(totalPasos());
-  tramo = sub = nPaso = 0; x = y = h = 0;
+  sub = nPaso = 0; x = y = h = 0;
+  reiniciarFuente();
+  hayActual = siguienteTramo(actual);
   contacto = inicioFigura = marca = t;
   long n[2];
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { n[0] = ticks[0]; n[1] = ticks[1]; }
@@ -279,7 +314,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(encA[0]), izquierda, RISING);
   attachInterrupt(digitalPinToInterrupt(encA[1]), derecha, RISING);
   servo.attach(PIN_SERVO); pluma(false);
-  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA CASA RECTA GIRO ESQUINA"));
+  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA CASA TEXTO RECTA GIRO ESQUINA"));
   Serial.print(F("Separacion (cm) = ")); Serial.println(B);
   Serial.print(F("Pluma (cm) = ")); Serial.println(D_PLUMA);
   Serial.print(F("Pluma lateral (cm) = ")); Serial.println(L_PLUMA);

@@ -139,6 +139,18 @@ por eso el log viejo del cuadrado sirve para probar la página sin el carro.
 
 La pluma se supone en el centro del eje de las ruedas. Si está adelantada, el dibujo sale desplazado en los giros.
 
+## Texto
+
+`FIG TEXTO ROBOTICA 12` (en la página: **Texto**, palabra y altura) escribe en mayúsculas solo con rectas.
+Letras disponibles: **A B C I O R T** (hasta 10, se pueden separar con espacios); cada una mide 4 × 6 unidades
+de `altura / 6` y ocupa 6 de ancho. Entre una letra y otra el carro se mueve con el plumón arriba.
+La tipografía está en `firmware/carro_trazador/texto.h` y `app/trazador/texto.py`; una prueba comprueba que sean
+iguales. Para agregar una letra, agrégala en los dos.
+
+Con 12 cm de alto, ROBOTICA mide 92 × 12 cm y tiene 66 giros: en el simulador tarda unos 17 min.
+
+![Plan de ROBOTICA](docs/robotica_plan.png)
+
 ## Dibujar sin cable
 
 1. Con el carro conectado a la página, elige la figura y pulsa **Guardar en el carro (sin cable)**.

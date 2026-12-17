@@ -14,6 +14,7 @@ const TIPOS = {
   poligono: { etiqueta: 'Polígono', medidas: { lados: 6, lado: 20 } },
   estrella: { etiqueta: 'Estrella', medidas: { lado: 25 } },
   casa: { etiqueta: 'Casa', medidas: { lado: 15 } },
+  texto: { etiqueta: 'Texto', medidas: { altura: 12 } },
   recta: { etiqueta: 'Prueba: recta', medidas: { largo: 30 } },
   giro: { etiqueta: 'Prueba: giro', medidas: { grados: 90 } },
   esquina: { etiqueta: 'Prueba: esquina', medidas: { lado: 10 } },
@@ -26,7 +27,7 @@ let rastro = [];                             // trazo real de la punta del plum�
 let motores = [];                            // [ms, refL, refR, vL, vR]
 let previa = null;                           // { figura, sim, inicio } para "Ver cómo la dibuja"
 let elegida = null;                          // figura del panel (vista previa del servidor)
-let pedido = { tipo: 'cuadrado', medidas: { ...TIPOS.cuadrado.medidas }, horario: true, texto: null };
+let pedido = { tipo: 'cuadrado', medidas: { ...TIPOS.cuadrado.medidas }, horario: true, texto: null, palabra: 'ROBOTICA' };
 let molde = null;
 let sucio = true;
 
@@ -147,7 +148,8 @@ function pintarEstado() {
   if (seg) {
     const [hechos, total] = seg.lados || [0, 0];
     $('contador-num').textContent = hechos;
-    $('contador-de').textContent = `de ${total} ${seg.figura.tipo === 'circulo' ? 'vuelta' : (total === 1 ? 'lado' : 'lados')}`;
+    const unidad = seg.figura.tipo === 'circulo' ? 'vuelta' : seg.figura.tipo === 'texto' ? 'trazos' : (total === 1 ? 'lado' : 'lados');
+    $('contador-de').textContent = `de ${total} ${unidad}`;
     cont.dataset.listo = seg.terminado;
   }
   const dibujando = seg && !seg.terminado && !seg.motivo && seg.tramo !== null;
@@ -177,6 +179,14 @@ function armarPanel() {
   }
   const med = $('medidas');
   med.innerHTML = '';
+  if (pedido.tipo === 'texto') {      // la palabra, en mayúsculas (letras A B C I O R T)
+    const l = document.createElement('label');
+    l.innerHTML = '<span class="campo-etiqueta">Palabra (A B C I O R T)</span>';
+    const i = document.createElement('input');
+    Object.assign(i, { className: 'campo', value: pedido.palabra, maxLength: 10, autocomplete: 'off' });
+    i.addEventListener('input', () => { i.value = i.value.toUpperCase(); pedido.palabra = i.value; pedido.texto = null; pedirVistaPrevia(); });
+    l.append(i); med.append(l);
+  }
   for (const [nombre, valor] of Object.entries(pedido.medidas)) {
     const l = document.createElement('label');
     const unidad = UNIDAD[nombre] ?? ' (cm)';
@@ -195,8 +205,9 @@ document.querySelectorAll('[data-sentido]').forEach((b) => b.addEventListener('c
 $('texto-form').addEventListener('submit', (e) => { e.preventDefault(); pedido.texto = $('texto-figura').value.trim() || null; pedirVistaPrevia(); });
 
 function cuerpoPedido() {
-  return pedido.texto ? { texto: pedido.texto }
-    : { tipo: pedido.tipo, parametros: Object.values(pedido.medidas), horario: pedido.horario };
+  if (pedido.texto) return { texto: pedido.texto };
+  if (pedido.tipo === 'texto') return { texto: `texto ${pedido.palabra} ${pedido.medidas.altura}` };
+  return { tipo: pedido.tipo, parametros: Object.values(pedido.medidas), horario: pedido.horario };
 }
 
 let espera;
@@ -211,6 +222,7 @@ function pedirVistaPrevia(animar = false) {
         pedido.tipo = r.figura.tipo;
         pedido.medidas = Object.fromEntries(Object.keys(TIPOS[r.figura.tipo].medidas).map((k, i) => [k, r.figura.parametros[i]]));
         pedido.horario = r.figura.horario;
+        if (r.figura.palabra) pedido.palabra = r.figura.palabra;
         document.querySelectorAll('[data-sentido]').forEach((o) => o.setAttribute('aria-pressed', (o.dataset.sentido === 'h') === pedido.horario));
         armarPanel();
       }

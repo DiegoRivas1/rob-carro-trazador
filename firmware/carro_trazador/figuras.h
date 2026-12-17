@@ -13,7 +13,8 @@
 #include <string.h>
 #include <stdlib.h>
 
-enum TipoTramo : uint8_t { AVANCE = 0, GIRO = 1, ARCO = 2 };
+// MOVER: avanzar con el plumón arriba (para pasar de una letra o un trazo a otro).
+enum TipoTramo : uint8_t { AVANCE = 0, GIRO = 1, ARCO = 2, MOVER = 3 };
 
 struct Tramo {
   TipoTramo tipo;

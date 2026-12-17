@@ -198,3 +198,32 @@ def test_casa(d, l):
     vertice = lados[4][-1]                             # punta del techo
     assert vertice == pytest.approx((x0 + 7.5, y0 + 15 * math.sqrt(3) / 2), abs=1e-6)
     assert lados[5][-1] == pytest.approx((x0 + 15, y0), abs=1e-6)
+
+
+def test_tipografia_igual_al_firmware():
+    import re
+    from trazador.texto import TIPOGRAFIA
+    h = (Path(__file__).resolve().parents[2] / "firmware" / "carro_trazador" / "texto.h").read_text(encoding="utf-8")
+    fw = {}
+    for letra, cuerpo in re.findall(r"LETRA_([A-Z])\[\] PROGMEM = \{(.*?)FIN_LETRA\}", h):
+        fw[letra] = [(int(x), int(y), k == "P") for k, x, y in re.findall(r"([PS])\((\d), (\d)\)", cuerpo)]
+    assert fw == TIPOGRAFIA
+
+
+@pytest.mark.parametrize("d,l", [(0, 0), (-18.7, 2.5)])
+def test_texto_robotica(d, l):
+    from trazador.figuras import plan
+    from trazador.texto import TIPOGRAFIA
+    f = director.desde_texto("texto robotica 12")
+    assert f.orden_serie() == "FIG TEXTO ROBOTICA 12" and f.nombre == "Texto ROBOTICA de 12"
+    u = 2.0
+    esperados = [((k * 6 + a[0]) * u, a[1] * u, (k * 6 + b[0]) * u, b[1] * u)
+                 for k, c in enumerate("ROBOTICA") for a, b in zip(TIPOGRAFIA[c], TIPOGRAFIA[c][1:]) if b[2]]
+    pasos = plan(f, d, l)
+    x0, y0 = pasos[0].punta[0]                         # la punta al empezar = origen del texto
+    trazos = [(p.punta[0][0] - x0, p.punta[0][1] - y0, p.punta[-1][0] - x0, p.punta[-1][1] - y0) for p in pasos if p.abajo]
+    assert len(trazos) == len(esperados) == 47
+    for t, e in zip(trazos, esperados):
+        assert t == pytest.approx(e, abs=1e-6)
+    with pytest.raises(ValueError):
+        director.desde_texto("texto hola 12")

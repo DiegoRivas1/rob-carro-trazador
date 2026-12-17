@@ -16,7 +16,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
 
-AVANCE, GIRO, ARCO = "avance", "giro", "arco"
+AVANCE, GIRO, ARCO, MOVER = "avance", "giro", "arco", "mover"   # mover: avanzar con el plumón arriba
 MAX_TRAMOS = 24  # igual que en el firmware
 
 
@@ -29,19 +29,19 @@ class Tramo:
     @property
     def nombre(self) -> str:
         """El texto que imprime el firmware en 'TRAMO k ...'."""
-        if self.tipo == AVANCE:
+        if self.tipo in (AVANCE, MOVER):
             return "retroceso" if self.a < 0 else "avance"
         giro = self.a if self.tipo == GIRO else self.b
         return f"{self.tipo} {'derecha' if giro < 0 else 'izquierda'}"
 
     @property
     def dibuja(self) -> bool:
-        return self.tipo != GIRO
+        return self.tipo in (AVANCE, ARCO)
 
     @property
     def largo(self) -> float:
         """Lo que recorre el centro del carro (cm); en un giro, lo que recorre cada rueda con B=1."""
-        if self.tipo == AVANCE:
+        if self.tipo in (AVANCE, MOVER):
             return abs(self.a)
         if self.tipo == ARCO:
             return abs(self.a * self.b)
@@ -70,9 +70,12 @@ class Figura:
     parametros: tuple[float, ...]
     horario: bool
     tramos: list[Tramo] = field(default_factory=list)
+    palabra: str = ""   # solo para tipo "texto"
 
     @property
     def nombre(self) -> str:
+        if self.tipo == "texto":
+            return f"Texto {self.palabra} de {self.parametros[0]:g}"
         if self.tipo == "poligono":
             return f"Polígono de {self.parametros[0]:g} lados de {self.parametros[1]:g}"
         if self.tipo == "giro":
@@ -84,6 +87,8 @@ class Figura:
     def orden_serie(self) -> str:
         """La línea que entiende el firmware nuevo: 'FIG CUADRADO 30 H'."""
         p = " ".join(f"{v:g}" for v in self.parametros)
+        if self.tipo == "texto":
+            return f"FIG TEXTO {self.palabra} {p}"
         return f"FIG {self.tipo.upper()} {p} {'H' if self.horario else 'A'}"
 
     def geometria(self, paso_cm: float = 0.5) -> list[TramoGeometria]:
@@ -92,7 +97,7 @@ class Figura:
         salida = []
         for i, t in enumerate(self.tramos):
             puntos = [(pose.x, pose.y)]
-            if t.tipo == AVANCE:
+            if t.tipo in (AVANCE, MOVER):
                 fin = Pose(pose.x + t.a * math.cos(pose.h), pose.y + t.a * math.sin(pose.h), pose.h)
                 puntos.append((fin.x, fin.y))
             elif t.tipo == GIRO:
@@ -120,6 +125,7 @@ class Figura:
             "parametros": list(self.parametros),
             "horario": self.horario,
             "orden": self.orden_serie(),
+            "palabra": self.palabra,
             "d_pluma": d_pluma,
             "l_pluma": l_pluma,
             "tramos": [
@@ -242,9 +248,22 @@ class DirectorFiguras:
         receta(b, parametros)
         return b.construir()
 
+    def texto(self, palabra: str, altura: float) -> Figura:
+        """Palabra en mayúsculas con rectas, 'altura' cm de alto."""
+        from .texto import tramos_texto
+        palabra = _limpiar(palabra).upper()
+        return Figura("texto", (float(altura),), True, tramos_texto(palabra, float(altura)), palabra)
+
     def desde_texto(self, texto: str) -> Figura:
-        """'círculo 15', 'cuadrado de 30 cm antihorario', 'polígono 6 20', 'hexágono 20'."""
+        """'círculo 15', 'cuadrado de 30 cm antihorario', 'polígono 6 20', 'hexágono 20', 'texto robotica 12'."""
         limpio = _limpiar(texto)
+        if limpio.startswith("texto "):
+            partes = limpio.split()
+            numeros = [p for p in partes[1:] if p.replace(".", "", 1).isdigit()]
+            palabras = [p for p in partes[1:] if not p.replace(".", "", 1).isdigit()]
+            if not palabras:
+                raise ValueError("Escribe la palabra: texto ROBOTICA 12.")
+            return self.texto(" ".join(palabras), float(numeros[0]) if numeros else 12)
         horario = not re.search(r"\b(antihorario|anti|izquierda|a)\b", limpio)
         numeros = [float(n) for n in re.findall(r"\d+(?:[.,]\d+)?", limpio.replace(",", "."))]
         palabras = re.findall(r"[a-z]+", limpio)
@@ -304,6 +323,8 @@ def plan(figura: Figura, d: float = 0.0, l: float = 0.0) -> list[Paso]:
     for i, t in enumerate(figura.tramos):
         if t.tipo == AVANCE:
             pasos.append(Paso(t, True, i))
+        elif t.tipo == MOVER:
+            pasos.append(Paso(Tramo(AVANCE, t.a), False, i))
         elif t.tipo == ARCO:
             if t.a <= abs(d) or radio_eje(t.a, t.b, d, l) <= 1:
                 raise ValueError(f"El radio ({t.a:g} cm) tiene que ser mayor que la distancia al plumón ({abs(d):g} cm).")

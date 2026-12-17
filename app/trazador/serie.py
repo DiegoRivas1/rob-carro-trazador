@@ -138,7 +138,7 @@ class PuertoSimulado:
 
     def _saludo(self) -> None:
         time.sleep(0.3)
-        for l in ("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA CASA RECTA GIRO ESQUINA",
+        for l in ("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA CASA TEXTO RECTA GIRO ESQUINA",
                   "Separacion (cm) = 13.50", f"Pluma (cm) = {self._d:.2f}", f"Pluma lateral (cm) = {self._l:.2f}",
                   "ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"):
             self._al_recibir(l)
@@ -162,7 +162,10 @@ class PuertoSimulado:
         horario = partes[-1] != "A"
         numeros = [float(p) for p in partes[1:] if p.replace(".", "", 1).isdigit()]
         try:
-            f = DirectorFiguras().construir(partes[0].lower(), *numeros, horario=horario)
+            if partes[0] == "TEXTO":
+                f = DirectorFiguras().texto(partes[1], numeros[0])
+            else:
+                f = DirectorFiguras().construir(partes[0].lower(), *numeros, horario=horario)
             pasos = plan(f, self._d, self._l)
         except ValueError:
             self._al_recibir("ERROR figura")
