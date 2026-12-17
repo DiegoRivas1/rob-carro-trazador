@@ -185,7 +185,7 @@ def _estrella(b: FiguraBuilder, p: tuple[float, ...]) -> None:
 ETIQUETAS = {
     "cuadrado": "Cuadrado", "triangulo": "Triángulo", "rectangulo": "Rectángulo",
     "circulo": "Círculo", "poligono": "Polígono", "estrella": "Estrella",
-    "recta": "Recta", "giro": "Giro",
+    "recta": "Recta", "giro": "Giro", "esquina": "Esquina",
 }
 
 # nombre -> (parámetros que pide, receta, validación)
@@ -199,6 +199,7 @@ RECETAS: dict[str, tuple[tuple[str, ...], Receta]] = {
     # pruebas sueltas para calibrar el carro
     "recta": (("largo",), lambda b, p: b.avanzar(p[0])),
     "giro": (("grados",), lambda b, p: b.girar(p[0])),
+    "esquina": (("lado",), lambda b, p: b.avanzar(p[0]).girar(90).avanzar(p[0])),
 }
 
 SINONIMOS = {"circunferencia": "circulo", "hexagono": "poligono:6", "pentagono": "poligono:5",

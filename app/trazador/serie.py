@@ -138,7 +138,7 @@ class PuertoSimulado:
 
     def _saludo(self) -> None:
         time.sleep(0.3)
-        for l in ("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA RECTA GIRO",
+        for l in ("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA RECTA GIRO ESQUINA",
                   "Separacion (cm) = 13.50", f"Pluma (cm) = {self._d:.2f}", f"Pluma lateral (cm) = {self._l:.2f}",
                   "ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"):
             self._al_recibir(l)

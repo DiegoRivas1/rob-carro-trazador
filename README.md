@@ -49,7 +49,8 @@ FiguraBuilder("mi_figura", 30).avanzar(30).girar(90).arco(10, 180).construir()
 ```
 
 Figuras incluidas: cuadrado, triángulo, rectángulo, círculo, polígono (3 a 10 lados) y estrella.
-Además hay dos pruebas sueltas para calibrar: `RECTA 30` (solo avanza) y `GIRO 90` (solo gira).
+Además hay pruebas sueltas para calibrar: `RECTA 30` (solo avanza), `GIRO 90` (solo gira) y `ESQUINA 10`
+(lado, giro de 90° y lado: muestra si `D_PLUMA` y `L_PLUMA` están bien).
 Para agregar una, escribe su receta en los dos lados: `Director` en `figuras.h` y `RECETAS` en `figuras.py`.
 
 ## Conexiones
@@ -93,7 +94,7 @@ Sin compensar, en cada giro en el sitio la punta barre un cuarto de círculo y e
 chasis) hasta la punta. `L_PLUMA`: desde el punto medio entre esas dos ruedas, de costado, hasta la punta.
 Si las esquinas no cierran, el error es el mismo para cualquier tamaño de figura: se nota más en las chicas.
 
-**Ajustar desde el dibujo.** Dibuja un cuadrado horario y mira la primera esquina (el lado 1 termina, el lado 2 empieza):
+**Ajustar desde el dibujo.** Dibuja **Prueba: esquina** (o un cuadrado) en sentido horario y mira la esquina (el lado 1 termina, el lado 2 empieza):
 - `A` = cuánto más allá del final del lado 1 empieza el lado 2, medido en la dirección del lado 1 (negativo si queda antes).
 - `C` = cuánto más adelante de la esquina empieza el lado 2, medido en la dirección del lado 2 (negativo si queda atrás).
 

@@ -15,6 +15,7 @@ const TIPOS = {
   estrella: { etiqueta: 'Estrella', medidas: { lado: 25 } },
   recta: { etiqueta: 'Prueba: recta', medidas: { largo: 30 } },
   giro: { etiqueta: 'Prueba: giro', medidas: { grados: 90 } },
+  esquina: { etiqueta: 'Prueba: esquina', medidas: { lado: 10 } },
 };
 const UNIDAD = { lados: '', grados: ' (°)' };
 
