@@ -14,6 +14,7 @@ const TIPOS = {
   poligono: { etiqueta: 'Polígono', medidas: { lados: 6, lado: 20 } },
   estrella: { etiqueta: 'Estrella', medidas: { lado: 25 } },
   casa: { etiqueta: 'Casa', medidas: { lado: 15 } },
+  pino: { etiqueta: 'Pino', medidas: { alto: 30 } },
   texto: { etiqueta: 'Texto', medidas: { altura: 12 } },
   recta: { etiqueta: 'Prueba: recta', medidas: { largo: 30 } },
   giro: { etiqueta: 'Prueba: giro', medidas: { grados: 90 } },

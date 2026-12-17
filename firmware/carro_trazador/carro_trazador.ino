@@ -6,6 +6,7 @@
 //
 // Órdenes por el puerto serie (115200, una por línea):
 //   FIG CUADRADO 30 H     dibuja (también TRIANGULO, RECTANGULO a b, CIRCULO r, POLIGONO n lado, ESTRELLA)
+//   FIG PINO 30           silueta de un pino de 30 cm de alto, un solo contorno con rectas
 //   FIG TEXTO ROBOTICA 12 escribe en mayúsculas con rectas (letras A B C I O R T), 12 cm de alto
 //   FIG GIRO 90 H         prueba suelta: solo gira 90° (para calibrar B); con D_PLUMA la punta gira en su sitio
 //   FIG RECTA 30          prueba suelta: solo avanza 30 cm (para calibrar los cm por pulso)
@@ -218,6 +219,12 @@ void control(float dt, unsigned long t) {
 bool armarFigura(const char* orden) {
   char copia[sizeof(guardada)];
   strncpy(copia, orden, sizeof(copia) - 1); copia[sizeof(copia) - 1] = 0;
+  if (!strncmp(copia, "PINO ", 5)) {    // PINO 30: silueta de 30 cm de alto
+    esTexto = generador.prepararPino(atof(copia + 5));
+    if (!esTexto) { Serial.println(F("ERROR pino: falta el alto en cm")); return false; }
+    strncpy(figura.nombre, "PINO", sizeof(figura.nombre)); figura.n = 0;
+    return true;
+  }
   esTexto = !strncmp(copia, "TEXTO ", 6);
   if (esTexto) {                       // TEXTO ROBOTICA 12
     char* palabra = strtok(copia + 6, " ");
@@ -314,7 +321,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(encA[0]), izquierda, RISING);
   attachInterrupt(digitalPinToInterrupt(encA[1]), derecha, RISING);
   servo.attach(PIN_SERVO); pluma(false);
-  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA CASA TEXTO RECTA GIRO ESQUINA"));
+  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA CASA PINO TEXTO RECTA GIRO ESQUINA"));
   Serial.print(F("Separacion (cm) = ")); Serial.println(B);
   Serial.print(F("Pluma (cm) = ")); Serial.println(D_PLUMA);
   Serial.print(F("Pluma lateral (cm) = ")); Serial.println(L_PLUMA);

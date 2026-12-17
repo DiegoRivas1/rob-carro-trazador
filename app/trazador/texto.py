@@ -23,6 +23,11 @@ TIPOGRAFIA: dict[str, list[tuple[int, int, bool]]] = {
 }
 MAX_TEXTO = 10
 
+# Silueta de un pino en una grilla de 6 × 12 (unidad = alto / 12): tronco y tres pisos de ramas, un contorno.
+FORMA_PINO = [(2, 0, False), (4, 0, True), (4, 2, True), (6, 2, True), (4, 5, True), (5, 5, True), (4, 8, True),
+              (5, 8, True), (3, 12, True), (1, 8, True), (2, 8, True), (1, 5, True), (2, 5, True), (0, 2, True),
+              (2, 2, True), (2, 0, True)]
+
 
 def tramos_texto(palabra: str, altura: float) -> list[Tramo]:
     """Igual que GeneradorTexto::siguiente(): girar hacia el punto siguiente y avanzar (o mover)."""
@@ -32,11 +37,21 @@ def tramos_texto(palabra: str, altura: float) -> list[Tramo]:
     faltan = sorted({c for c in palabra if c != " " and c not in TIPOGRAFIA})
     if faltan:
         raise ValueError(f"No tengo las letras {', '.join(faltan)}. Hay: {' '.join(sorted(TIPOGRAFIA))}.")
-    u = altura / 6
+    return _recorrer([TIPOGRAFIA.get(c, []) for c in palabra], altura / 6)
+
+
+def tramos_pino(alto: float) -> list[Tramo]:
+    if alto <= 0:
+        raise ValueError("El alto del pino tiene que ser mayor que cero.")
+    return _recorrer([FORMA_PINO], alto / 12)
+
+
+def _recorrer(formas: list[list[tuple[int, int, bool]]], u: float) -> list[Tramo]:
+    """Igual que GeneradorTexto::siguiente() del firmware."""
     px = py = ph = 0.0
     salida: list[Tramo] = []
-    for k, c in enumerate(palabra):
-        for gx, gy, trazo in TIPOGRAFIA.get(c, []):
+    for k, forma in enumerate(formas):
+        for gx, gy, trazo in forma:
             x, y = (k * 6 + gx) * u, gy * u
             dist = math.hypot(x - px, y - py)
             if dist < 0.05:

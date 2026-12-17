@@ -76,6 +76,8 @@ class Figura:
     def nombre(self) -> str:
         if self.tipo == "texto":
             return f"Texto {self.palabra} de {self.parametros[0]:g}"
+        if self.tipo == "pino":
+            return f"Pino de {self.parametros[0]:g}"
         if self.tipo == "poligono":
             return f"Polígono de {self.parametros[0]:g} lados de {self.parametros[1]:g}"
         if self.tipo == "giro":
@@ -225,6 +227,10 @@ class DirectorFiguras:
 
     def construir(self, tipo: str, *parametros: float, horario: bool = True) -> Figura:
         tipo = _limpiar(tipo)
+        if tipo == "pino":
+            if not parametros:
+                raise ValueError("Pino necesita: alto.")
+            return self.pino(parametros[0])
         if tipo in SINONIMOS:
             destino = SINONIMOS[tipo]
             if ":" in destino:
@@ -248,6 +254,11 @@ class DirectorFiguras:
         receta(b, parametros)
         return b.construir()
 
+    def pino(self, alto: float) -> Figura:
+        """Silueta de un pino de 'alto' cm, un solo contorno con rectas."""
+        from .texto import tramos_pino
+        return Figura("pino", (float(alto),), True, tramos_pino(float(alto)))
+
     def texto(self, palabra: str, altura: float) -> Figura:
         """Palabra en mayúsculas con rectas, 'altura' cm de alto."""
         from .texto import tramos_texto
@@ -257,6 +268,9 @@ class DirectorFiguras:
     def desde_texto(self, texto: str) -> Figura:
         """'círculo 15', 'cuadrado de 30 cm antihorario', 'polígono 6 20', 'hexágono 20', 'texto robotica 12'."""
         limpio = _limpiar(texto)
+        if limpio.split()[:1] == ["pino"]:
+            numeros = re.findall(r"\d+(?:[.,]\d+)?", limpio)
+            return self.pino(float(numeros[0].replace(",", ".")) if numeros else 30)
         if limpio.startswith("texto "):
             partes = limpio.split()
             numeros = [p for p in partes[1:] if p.replace(".", "", 1).isdigit()]

@@ -227,3 +227,21 @@ def test_texto_robotica(d, l):
         assert t == pytest.approx(e, abs=1e-6)
     with pytest.raises(ValueError):
         director.desde_texto("texto hola 12")
+
+
+def test_pino_igual_al_firmware_y_cerrado():
+    import re
+    from trazador.figuras import plan
+    from trazador.texto import FORMA_PINO
+    h = (Path(__file__).resolve().parents[2] / "firmware" / "carro_trazador" / "texto.h").read_text(encoding="utf-8")
+    cuerpo = re.search(r"FORMA_PINO\[\] PROGMEM = \{(.*?)FIN_LETRA\}", h, re.S).group(1)
+    assert [(int(x), int(y), k == "P") for k, x, y in re.findall(r"([PS])\((\d+), (\d+)\)", cuerpo)] == FORMA_PINO
+    f = director.desde_texto("pino 30")
+    assert f.orden_serie() == "FIG PINO 30 H" and f.nombre == "Pino de 30"
+    for d, l in [(0, 0), (-18.7, 2.5)]:
+        lados = [p.punta for p in plan(f, d, l) if p.abajo]
+        assert len(lados) == 15
+        for a, b in zip(lados, lados[1:] + lados[:1]):
+            assert math.dist(a[-1], b[0]) < 1e-6        # contorno cerrado y continuo
+        ys = [y for lado in lados for _, y in lado]
+        assert max(ys) - min(ys) == pytest.approx(30)

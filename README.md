@@ -139,6 +139,14 @@ por eso el log viejo del cuadrado sirve para probar la página sin el carro.
 
 La pluma se supone en el centro del eje de las ruedas. Si está adelantada, el dibujo sale desplazado en los giros.
 
+## Pino
+
+`FIG PINO 30` (en la página: **Pino**, alto) dibuja la silueta de un pino de 30 cm de alto y 15 de ancho: tronco y
+tres pisos de ramas, un solo contorno cerrado de 15 lados. Empieza y termina en la esquina izquierda del tronco.
+Con `D_PLUMA = -18.7` y `L_PLUMA = 2.5` tarda unos 4 min en el simulador.
+
+![Plan del pino](docs/pino_plan.png)
+
 ## Texto
 
 `FIG TEXTO ROBOTICA 12` (en la página: **Texto**, palabra y altura) escribe en mayúsculas solo con rectas.
