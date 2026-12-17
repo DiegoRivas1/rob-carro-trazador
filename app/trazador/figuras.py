@@ -78,6 +78,8 @@ class Figura:
             return f"Texto {self.palabra} de {self.parametros[0]:g}"
         if self.tipo == "pino":
             return f"Pino de {self.parametros[0]:g}"
+        if self.tipo == "casasol":
+            return f"Casa con sol de {self.parametros[0]:g}"
         if self.tipo == "poligono":
             return f"Polígono de {self.parametros[0]:g} lados de {self.parametros[1]:g}"
         if self.tipo == "giro":
@@ -227,6 +229,10 @@ class DirectorFiguras:
 
     def construir(self, tipo: str, *parametros: float, horario: bool = True) -> Figura:
         tipo = _limpiar(tipo)
+        if tipo == "casasol":
+            if not parametros:
+                raise ValueError("Casa con sol necesita: lado.")
+            return self.casasol(parametros[0])
         if tipo == "pino":
             if not parametros:
                 raise ValueError("Pino necesita: alto.")
@@ -254,6 +260,11 @@ class DirectorFiguras:
         receta(b, parametros)
         return b.construir()
 
+    def casasol(self, lado: float) -> Figura:
+        """Casa de 'lado' cm con techo y puerta, y un sol (círculo de radio 20), piezas separadas."""
+        from .dibujos import CASA_SOL, tramos_dibujo
+        return Figura("casasol", (float(lado),), True, tramos_dibujo(CASA_SOL, float(lado)))
+
     def pino(self, alto: float) -> Figura:
         """Silueta de un pino de 'alto' cm, un solo contorno con rectas."""
         from .texto import tramos_pino
@@ -268,6 +279,9 @@ class DirectorFiguras:
     def desde_texto(self, texto: str) -> Figura:
         """'círculo 15', 'cuadrado de 30 cm antihorario', 'polígono 6 20', 'hexágono 20', 'texto robotica 12'."""
         limpio = _limpiar(texto)
+        if limpio.split()[:1] == ["casasol"] or limpio.startswith("casa con sol"):
+            numeros = re.findall(r"\d+(?:[.,]\d+)?", limpio)
+            return self.casasol(float(numeros[0].replace(",", ".")) if numeros else 30)
         if limpio.split()[:1] == ["pino"]:
             numeros = re.findall(r"\d+(?:[.,]\d+)?", limpio)
             return self.pino(float(numeros[0].replace(",", ".")) if numeros else 30)
@@ -342,10 +356,14 @@ def plan(figura: Figura, d: float = 0.0, l: float = 0.0) -> list[Paso]:
         elif t.tipo == ARCO:
             if t.a <= abs(d) or radio_eje(t.a, t.b, d, l) <= 1:
                 raise ValueError(f"El radio ({t.a:g} cm) tiene que ser mayor que la distancia al plumón ({abs(d):g} cm).")
-            pasos.append(Paso(Tramo(ARCO, radio_eje(t.a, t.b, d, l), t.b), True, i))
+            arco = Paso(Tramo(ARCO, radio_eje(t.a, t.b, d, l), t.b), True, i)
+            if d != 0:   # alinear para que la punta salga tangente, como alinearArco() del firmware
+                phi = math.atan2(d if t.b < 0 else -d, math.sqrt(t.a ** 2 - d ** 2))
+                pasos += _giro(phi, d, l, i) + [arco] + _giro(-phi, d, l, i)
+            else:
+                pasos.append(arco)
         elif d != 0 or l != 0:
-            s1, s2 = maniobra(t.a, d, l)
-            pasos += [Paso(Tramo(AVANCE, s1), False, i), Paso(t, False, i), Paso(Tramo(AVANCE, s2), False, i)]
+            pasos += _giro(t.a, d, l, i)
         else:
             pasos.append(Paso(t, False, i))
     # punta del plumón a lo largo de cada paso
@@ -354,6 +372,12 @@ def plan(figura: Figura, d: float = 0.0, l: float = 0.0) -> list[Paso]:
         hs = _rumbos(g)
         p.punta = [punta(x, y, h, d, l) for (x, y), h in zip(g.puntos, hs)]
     return pasos
+
+
+def _giro(th: float, d: float, l: float, i: int) -> list[Paso]:
+    """Giro con la maniobra de esquina (plumón arriba), como pasoGiro() del firmware."""
+    s1, s2 = maniobra(th, d, l)
+    return [Paso(Tramo(AVANCE, s1), False, i), Paso(Tramo(GIRO, th), False, i), Paso(Tramo(AVANCE, s2), False, i)]
 
 
 def punta(x: float, y: float, h: float, d: float, l: float = 0.0) -> tuple[float, float]:

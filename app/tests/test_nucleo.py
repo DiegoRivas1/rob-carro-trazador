@@ -105,7 +105,7 @@ def test_plan_con_plumon_adelantado_cierra_las_esquinas():
 
 def test_circulo_con_plumon_adelantado():
     from trazador.figuras import plan
-    p = plan(director.desde_texto("circulo 20"), 15)[0]
+    p = [q for q in plan(director.desde_texto("circulo 20"), 15) if q.tramo.tipo == "arco"][0]
     assert p.tramo.a == pytest.approx(math.sqrt(20 ** 2 - 15 ** 2))
     xs, ys = zip(*p.punta[:-1])
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
@@ -163,7 +163,7 @@ def test_esquinas_cierran_con_plumon_corrido(texto, d, l):
 @pytest.mark.parametrize("horario", [True, False])
 def test_circulo_con_plumon_de_costado(horario):
     from trazador.figuras import plan
-    p = plan(director.construir("circulo", 30, horario=horario), -21, 4)[0]
+    p = [q for q in plan(director.construir("circulo", 30, horario=horario), -21, 4) if q.tramo.tipo == "arco"][0]
     xs, ys = zip(*p.punta[:-1])
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     radios = [math.hypot(x - cx, y - cy) for x, y in p.punta]
@@ -245,3 +245,41 @@ def test_pino_igual_al_firmware_y_cerrado():
             assert math.dist(a[-1], b[0]) < 1e-6        # contorno cerrado y continuo
         ys = [y for lado in lados for _, y in lado]
         assert max(ys) - min(ys) == pytest.approx(30)
+
+
+def test_casa_con_sol():
+    import re
+    from trazador.dibujos import CASA_SOL
+    from trazador.figuras import plan
+    h = (Path(__file__).resolve().parents[2] / "firmware" / "carro_trazador" / "dibujos.h").read_text(encoding="utf-8")
+    cuerpo = re.search(r"CASA_SOL\[\] PROGMEM = \{(.*?)\{FIN_DIBUJO", h, re.S).group(1)
+    nombres = {"SALTO": 0, "TRAZO": 1, "RUMBO": 2, "CIRCULO": 3}
+    fw = [(nombres[o], float(x.rstrip("f")), float(y.rstrip("f"))) for o, x, y in re.findall(r"\{(\w+), ([\d.f]+), ([\d.f]+)\}", cuerpo)]
+    assert fw == [(o, float(x), float(y)) for o, x, y in CASA_SOL]
+    f = director.desde_texto("casa con sol 30")
+    assert f.orden_serie() == "FIG CASASOL 30 H"
+    for d, l in [(0, 0), (-18.7, 2.5)]:
+        pasos = [p for p in plan(f, d, l) if p.abajo]
+        x0, y0 = pasos[0].punta[0]
+        rectas = [p for p in pasos if p.tramo.tipo == "avance"]
+        assert len(rectas) == 9
+        esperado = [(0, 0), (30, 0), (30, 30), (15, 56), (0, 30), (0, 0)]
+        for p, (a, b) in zip(rectas[:5], zip(esperado, esperado[1:])):
+            assert (p.punta[0][0] - x0, p.punta[0][1] - y0) == pytest.approx(a, abs=0.05)
+            assert (p.punta[-1][0] - x0, p.punta[-1][1] - y0) == pytest.approx(b, abs=0.05)
+        sol = [p for p in pasos if p.tramo.tipo == "arco"][0]
+        radios = [math.hypot(x - x0 - 60, y - y0 - 60) for x, y in sol.punta]
+        assert min(radios) == pytest.approx(20, abs=0.05) and max(radios) == pytest.approx(20, abs=0.05)
+
+
+@pytest.mark.parametrize("horario", [True, False])
+@pytest.mark.parametrize("d,l", [(-18.7, 2.5), (12, -3)])
+def test_circulo_centrado_con_plumon(horario, d, l):
+    from trazador.figuras import plan
+    pasos = plan(director.construir("circulo", 25, horario=horario), d, l)
+    x0, y0 = pasos[0].punta[0]
+    arco = [p for p in pasos if p.tramo.tipo == "arco"][0]
+    assert arco.punta[0] == pytest.approx((x0, y0), abs=1e-6)        # la punta no se movió al alinear
+    cy = y0 - 25 if horario else y0 + 25                              # centro a la derecha o a la izquierda
+    for x, y in arco.punta:
+        assert math.hypot(x - x0, y - cy) == pytest.approx(25, abs=0.05)

@@ -139,6 +139,18 @@ por eso el log viejo del cuadrado sirve para probar la página sin el carro.
 
 La pluma se supone en el centro del eje de las ruedas. Si está adelantada, el dibujo sale desplazado en los giros.
 
+## Casa con sol
+
+`FIG CASASOL 30` (en la página: **Casa con sol**, lado) dibuja una casa de 30 cm con techo de triángulo y puerta, y un
+sol de radio 20 arriba a la derecha. Son piezas separadas; entre una y otra el carro va con el plumón arriba. El sol no
+puede ser más chico: el radio tiene que ser mayor que |`D_PLUMA`|. Unos 6 min en el simulador. El recorrido está en
+`firmware/carro_trazador/dibujos.h` y `app/trazador/dibujos.py` (iguales; una prueba lo comprueba).
+
+Antes de cada arco el carro gira en el sitio para que la punta salga tangente al círculo, y al terminar vuelve a su
+rumbo: así el centro queda donde se quiere aunque el plumón esté lejos del eje.
+
+![Plan de la casa con sol](docs/casasol_plan.png)
+
 ## Pino
 
 `FIG PINO 30` (en la página: **Pino**, alto) dibuja la silueta de un pino de 30 cm de alto y 15 de ancho: tronco y
