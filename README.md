@@ -85,7 +85,20 @@ Sin compensar, en cada giro en el sitio la punta barre un cuarto de círculo y e
    delante, negativa si va detrás**. Medida el 17/12: `-21`. Si el plumón no está centrado de lado, céntralo.
 2. Con eso el firmware hace en cada esquina: **levanta el plumón, retrocede 21 cm, gira, avanza 21 cm
    y lo vuelve a bajar** (con el plumón delante sería al revés). La punta queda justo en la esquina.
-3. En los círculos el centro de las ruedas va por un radio menor, √(R² − D_PLUMA²), y la punta queda sobre R.
+3. `L_PLUMA` es cuánto está corrida la punta **de costado** respecto de la línea central del carro: positiva a la
+   izquierda (mirando hacia donde avanza), negativa a la derecha. Si no es 0, la maniobra de la esquina también lo
+   corrige (los dos movimientos rectos dejan de ser iguales).
+
+**Cómo medir.** `D_PLUMA`: desde la línea que une los centros de las dos ruedas con motor (no desde el centro del
+chasis) hasta la punta. `L_PLUMA`: desde el punto medio entre esas dos ruedas, de costado, hasta la punta.
+Si las esquinas no cierran, el error es el mismo para cualquier tamaño de figura: se nota más en las chicas.
+
+**Ajustar desde el dibujo.** Dibuja un cuadrado horario y mira la primera esquina (el lado 1 termina, el lado 2 empieza):
+- `A` = cuánto más allá del final del lado 1 empieza el lado 2, medido en la dirección del lado 1 (negativo si queda antes).
+- `C` = cuánto más adelante de la esquina empieza el lado 2, medido en la dirección del lado 2 (negativo si queda atrás).
+
+Entonces `D_PLUMA_nuevo = D_PLUMA − (A − C)/2` y `L_PLUMA_nuevo = L_PLUMA + (A + C)/2`.
+4. En los círculos el centro de las ruedas va por un radio menor, √(R² − D_PLUMA²), y la punta queda sobre R.
    Por eso el radio tiene que ser mayor que 21 cm (círculos de 22 cm o más).
 
 La página lee `D_PLUMA` del carro al conectar (`Pluma (cm) = …`), dibuja la punta (el punto, unido al carro por
@@ -158,7 +171,7 @@ Aparece el puerto "demo"; conéctate y pulsa Dibujar.
 Para probar cualquier figura con el firmware nuevo y el plumón adelantado, sin mover el carro:
 
 ```bash
-python -m trazador --simulador -21 --velocidad-demo 4      # -21 = D_PLUMA en cm
+python -m trazador --simulador -21 --lateral 0 --velocidad-demo 4      # D_PLUMA y L_PLUMA en cm
 ```
 
 Aparece el puerto "simulador": responde como `carro_trazador v1` con un carro ideal.

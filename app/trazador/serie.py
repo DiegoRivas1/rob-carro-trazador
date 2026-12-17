@@ -127,10 +127,11 @@ class PuertoDemo:
 class PuertoSimulado:
     """Imita al firmware carro_trazador v1: recibe 'FIG ...' y responde con el log que daría un carro ideal."""
 
-    def __init__(self, al_recibir: AlRecibir, al_cerrar: AlCerrar, d_pluma: float = 15.0, velocidad: float = 1.0):
+    def __init__(self, al_recibir: AlRecibir, al_cerrar: AlCerrar, d_pluma: float = -21.0, velocidad: float = 1.0,
+                 l_pluma: float = 0.0):
         self.nombre = SIMULADOR
         self._al_recibir, self._al_cerrar = al_recibir, al_cerrar
-        self._d, self._velocidad = d_pluma, velocidad
+        self._d, self._l, self._velocidad = d_pluma, l_pluma, velocidad
         self._vivo = True
         self._parar: threading.Event | None = None
         threading.Thread(target=self._saludo, daemon=True).start()
@@ -138,7 +139,7 @@ class PuertoSimulado:
     def _saludo(self) -> None:
         time.sleep(0.3)
         for l in ("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA RECTA GIRO",
-                  "Separacion (cm) = 13.50", f"Pluma (cm) = {self._d:.2f}",
+                  "Separacion (cm) = 13.50", f"Pluma (cm) = {self._d:.2f}", f"Pluma lateral (cm) = {self._l:.2f}",
                   "ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"):
             self._al_recibir(l)
 
@@ -159,12 +160,12 @@ class PuertoSimulado:
         numeros = [float(p) for p in partes[1:] if p.replace(".", "", 1).isdigit()]
         try:
             f = DirectorFiguras().construir(partes[0].lower(), *numeros, horario=horario)
-            pasos = plan(f, self._d)
+            pasos = plan(f, self._d, self._l)
         except ValueError:
             self._al_recibir("ERROR figura")
             self._parar = None
             return
-        s = simular(f, cada=4, d_pluma=self._d)
+        s = simular(f, cada=4, d_pluma=self._d, l_pluma=self._l)
         self._al_recibir(f"FIGURA {partes[0]} {len(pasos)}")
         previo, abajo = None, False
         for k in range(len(s["t"])):

@@ -6,7 +6,7 @@
 //
 // Órdenes por el puerto serie (115200, una por línea):
 //   FIG CUADRADO 30 H     dibuja (también TRIANGULO, RECTANGULO a b, CIRCULO r, POLIGONO n lado, ESTRELLA)
-//   FIG GIRO 90 H         prueba suelta: solo gira 90° (para calibrar B); con D_PLUMA > 0 la punta gira en su sitio
+//   FIG GIRO 90 H         prueba suelta: solo gira 90° (para calibrar B); con D_PLUMA la punta gira en su sitio
 //   FIG RECTA 30          prueba suelta: solo avanza 30 cm (para calibrar los cm por pulso)
 //   .                     latido de la PC; sin latido por 850 ms el carro se detiene
 //   !                     parada inmediata
@@ -80,7 +80,19 @@ const char* nombreTramo(const Tramo& t) {
 }
 
 // ---- Compensación del plumón adelantado --------------------------------------
-uint8_t subpasos(const Tramo& f) { return (f.tipo == GIRO && D_PLUMA != 0) ? 3 : 1; }
+uint8_t subpasos(const Tramo& f) { return (f.tipo == GIRO && (D_PLUMA != 0 || L_PLUMA != 0)) ? 3 : 1; }
+
+// Maniobra de esquina para la punta en (a, l) respecto del eje (a hacia adelante, l a la izquierda):
+// mover s1 en el rumbo actual, girar θ y mover s2 en el rumbo nuevo deja la punta donde estaba.
+// s1·h + s2·h' = a(h − h') + l(n − n'). Con l = 0 y 90°: s1 = a, s2 = −a.
+void maniobra(float th, float& s1, float& s2) {
+  float c = cos(th), sn = sin(th);
+  float vx = D_PLUMA * (1 - c) + L_PLUMA * sn, vy = -D_PLUMA * sn + L_PLUMA * (1 - c);
+  if (fabs(sn) < 1e-3f) { s1 = vx; s2 = 0; return; }   // giro de 180° o 360° (solo pruebas)
+  s2 = vy / sn; s1 = vx - s2 * c;
+}
+// Radio del eje para que la punta vaya por el radio R (b < 0: arco a la derecha).
+float radioEje(float R, float b) { return sqrt(R * R - D_PLUMA * D_PLUMA) + (b < 0 ? -L_PLUMA : L_PLUMA); }
 
 // Paso del carro para (tramo, sub). Avance: igual, plumón abajo. Arco de radio R: el centro de las
 // ruedas va por un radio √(R² − d²) y la punta, a d del eje, queda sobre el radio R. Giro, con el
@@ -88,11 +100,11 @@ uint8_t subpasos(const Tramo& f) { return (f.tipo == GIRO && D_PLUMA != 0) ? 3 :
 Paso calcularPaso() {
   const Tramo& f = figura.tramos[tramo];
   if (f.tipo == AVANCE) return {f, true};
-  if (f.tipo == ARCO) return {{ARCO, sqrt(f.a * f.a - D_PLUMA * D_PLUMA), f.b}, true};
+  if (f.tipo == ARCO) return {{ARCO, radioEje(f.a, f.b), f.b}, true};
   if (subpasos(f) == 1) return {f, false};
-  if (sub == 0) return {{AVANCE, D_PLUMA, 0}, false};
   if (sub == 1) return {f, false};
-  return {{AVANCE, -D_PLUMA, 0}, false};
+  float s1, s2; maniobra(f.a, s1, s2);
+  return {{AVANCE, sub == 0 ? s1 : s2, 0}, false};
 }
 uint8_t totalPasos() { uint8_t s = 0; for (uint8_t i = 0; i < figura.n; i++) s += subpasos(figura.tramos[i]); return s; }
 
@@ -176,7 +188,7 @@ void ordenLinea(unsigned long t) {
   if (!strncmp(linea, "FIG ", 4)) {
     if (!Director::desdeOrden(linea + 4, figura)) { Serial.println(F("ERROR figura")); largo = 0; return; }
     for (uint8_t i = 0; i < figura.n; i++)
-      if (figura.tramos[i].tipo == ARCO && figura.tramos[i].a <= fabs(D_PLUMA)) {
+      if (figura.tramos[i].tipo == ARCO && (figura.tramos[i].a <= fabs(D_PLUMA) || radioEje(figura.tramos[i].a, figura.tramos[i].b) <= 1)) {
         Serial.println(F("ERROR el radio debe ser mayor que la distancia al plumon")); largo = 0; return;
       }
     Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(totalPasos());
@@ -220,6 +232,7 @@ void setup() {
   Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA RECTA GIRO"));
   Serial.print(F("Separacion (cm) = ")); Serial.println(B);
   Serial.print(F("Pluma (cm) = ")); Serial.println(D_PLUMA);
+  Serial.print(F("Pluma lateral (cm) = ")); Serial.println(L_PLUMA);
   Serial.println(F("ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"));
   tiempo = millis();
   wdt_enable(WDTO_500MS);

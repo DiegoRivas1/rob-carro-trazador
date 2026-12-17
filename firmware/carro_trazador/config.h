@@ -51,6 +51,10 @@ const byte ANGULO_ARRIBA = 30, ANGULO_ABAJO = 20;
 // Medido el 17/12: 21 cm, detrás. En cada esquina el carro levanta el plumón, retrocede 21 cm, gira,
 // avanza 21 cm y lo vuelve a bajar: así la punta queda justo en la esquina.
 const float D_PLUMA = -21.0f;
+// Desplazamiento de costado (cm) de la punta respecto de la línea central del carro:
+// positivo si queda a la izquierda (mirando hacia donde avanza), negativo a la derecha. MEDIR.
+// Con 0 se supone el plumón centrado. Si no es 0, la maniobra de cada esquina lo corrige también.
+const float L_PLUMA = 0.0f;
 
 // Del suelo (Robot.ino): con referencias de ~2 cm/s las ruedas se paraban.
 const float CORRECCION_DESFASE = 2.5f;   // frena la rueda adelantada en avances y giros

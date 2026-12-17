@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .figuras import ARCO, AVANCE, GIRO, Figura, Tramo, plan
+from .figuras import ARCO, AVANCE, GIRO, Figura, Tramo, plan, punta
 
 
 @dataclass(frozen=True)
@@ -45,14 +45,15 @@ def recorrido_rueda(tramo: Tramo, b: float) -> float:
     return abs(tramo.b) * tramo.a
 
 
-def simular(figura: Figura, p: ParametrosCarro = ParametrosCarro(), cada: int = 4, d_pluma: float = 0.0) -> dict:
+def simular(figura: Figura, p: ParametrosCarro = ParametrosCarro(), cada: int = 4, d_pluma: float = 0.0, l_pluma: float = 0.0) -> dict:
     """Serie de tiempos con refL, refR, x, y, theta (eje), px, py (punta del plumón), plumón abajo y paso."""
     t = x = y = h = 0.0
     serie = {"t": [], "refL": [], "refR": [], "x": [], "y": [], "theta": [], "tramo": [], "px": [], "py": [], "abajo": []}
-    pasos = plan(figura, d_pluma)
+    pasos = plan(figura, d_pluma, l_pluma)
 
     def guardar(i: int, rl: float, rr: float) -> None:
-        vals = (t, rl, rr, x, y, h, i, x + d_pluma * math.cos(h), y + d_pluma * math.sin(h), int(pasos[i].abajo))
+        px, py = punta(x, y, h, d_pluma, l_pluma)
+        vals = (t, rl, rr, x, y, h, i, px, py, int(pasos[i].abajo))
         for k, v in zip(serie, vals):
             serie[k].append(round(v, 4))
 

@@ -357,7 +357,7 @@ function dibujar(ahora) {
 
   // el carro
   const pose = seg?.pose || simPose;
-  const dPluma = fig?.d_pluma || 0;
+  const dPluma = fig?.d_pluma || 0, lPluma = fig?.l_pluma || 0;
   const abajo = seg ? Boolean(seg.punta) : (previa ? Boolean(previa.sim.abajo[simIdx]) : false);
   if (pose) {
     const [px, py] = P(pose), th = -pose[2];
@@ -366,8 +366,9 @@ function dibujar(ahora) {
     ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, 9); ctx.lineTo(-5, 0); ctx.lineTo(-9, -9); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
     // punta del plumón, d cm por delante del eje
-    const [qx, qy] = P([pose[0] + dPluma * Math.cos(pose[2]), pose[1] + dPluma * Math.sin(pose[2])]);
-    if (dPluma) { ctx.strokeStyle = color('--texto-suave'); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(qx, qy); ctx.stroke(); }
+    const c = Math.cos(pose[2]), s = Math.sin(pose[2]);
+    const [qx, qy] = P([pose[0] + dPluma * c - lPluma * s, pose[1] + dPluma * s + lPluma * c]);
+    if (dPluma || lPluma) { ctx.strokeStyle = color('--texto-suave'); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(qx, qy); ctx.stroke(); }
     ctx.beginPath(); ctx.arc(qx, qy, 4.5, 0, 7);
     if (abajo) { ctx.fillStyle = tinta; ctx.fill(); } else { ctx.strokeStyle = tinta; ctx.lineWidth = 1.5; ctx.stroke(); }
     $('pose').textContent = `x ${pose[0].toFixed(1)} cm   y ${pose[1].toFixed(1)} cm   θ ${(pose[2] * 180 / Math.PI).toFixed(0)}°   plumón ${abajo ? 'abajo' : 'arriba'}`;

@@ -142,10 +142,29 @@ def test_plumon_detras_retrocede_primero():
     from trazador.figuras import plan
     pasos = plan(director.desde_texto("cuadrado 10"), -21)
     assert [p.tramo.nombre for p in pasos[:4]] == ["avance", "retroceso", "giro derecha", "avance"]
-    assert pasos[1].tramo.a == -21 and pasos[3].tramo.a == 21
+    assert pasos[1].tramo.a == pytest.approx(-21) and pasos[3].tramo.a == pytest.approx(21)
     lados = [p.punta for p in pasos if p.abajo]
     esquinas = [(-21, 0), (-11, 0), (-11, -10), (-21, -10), (-21, 0)]
     for k, lado in enumerate(lados):
         assert lado[0] == pytest.approx(esquinas[k], abs=1e-9) and lado[-1] == pytest.approx(esquinas[k + 1], abs=1e-9)
     with pytest.raises(ValueError):
         plan(director.desde_texto("circulo 20"), -21)
+
+
+@pytest.mark.parametrize("texto", ["cuadrado 10", "triangulo 15 antihorario", "estrella 20", "poligono 6 10"])
+@pytest.mark.parametrize("d,l", [(-21, 0), (-23.5, 4), (12, -3)])
+def test_esquinas_cierran_con_plumon_corrido(texto, d, l):
+    from trazador.figuras import plan
+    lados = [p.punta for p in plan(director.desde_texto(texto), d, l) if p.abajo]
+    for a, b in zip(lados, lados[1:] + lados[:1]):
+        assert math.dist(a[-1], b[0]) < 1e-6   # cada lado empieza donde terminó el anterior
+
+
+@pytest.mark.parametrize("horario", [True, False])
+def test_circulo_con_plumon_de_costado(horario):
+    from trazador.figuras import plan
+    p = plan(director.construir("circulo", 30, horario=horario), -21, 4)[0]
+    xs, ys = zip(*p.punta[:-1])
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    radios = [math.hypot(x - cx, y - cy) for x, y in p.punta]
+    assert max(radios) - min(radios) < 0.05 and radios[0] == pytest.approx(30, abs=0.05)

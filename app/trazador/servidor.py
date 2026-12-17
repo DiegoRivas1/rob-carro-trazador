@@ -38,14 +38,16 @@ class PedidoTexto(BaseModel):
 
 
 class Aplicacion:
-    def __init__(self, log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_simulador: float | None = None):
+    def __init__(self, log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_simulador: float | None = None,
+                 lateral_simulador: float = 0.0):
         self.log_demo, self.velocidad_demo = log_demo, velocidad_demo
-        self.pluma_simulador = pluma_simulador
+        self.pluma_simulador, self.lateral_simulador = pluma_simulador, lateral_simulador
         self.director = DirectorFiguras()
         self.enlace: PuertoSerie | PuertoDemo | None = None
         self.firmware: str | None = None
         self.b = ParametrosCarro().b
         self.d = 0.0      # cm del eje a la punta del plumón; lo dice el carro al conectar
+        self.l = 0.0      # cm de costado (izquierda +)
         self.seguimiento: Seguimiento | None = None
         self.consola: deque[str] = deque(maxlen=300)
         self.motores: deque[list[float]] = deque(maxlen=300)
@@ -74,7 +76,8 @@ class Aplicacion:
                 "firmware": self.firmware,
                 "b": self.b,
                 "d": self.d,
-                "figura": seg.figura.como_dict(seg.d) if seg else None,
+                "l": self.l,
+                "figura": seg.figura.como_dict(seg.d, seg.l) if seg else None,
                 "seguimiento": seg.estado(con_rastro=True) if seg else None,
                 "consola": list(self.consola)[-80:],
                 "motores": list(self.motores),
@@ -100,6 +103,8 @@ class Aplicacion:
                     self.b = dato.valor
                 elif dato.tipo == "pluma":
                     self.d = dato.valor
+                elif dato.tipo == "pluma_lateral":
+                    self.l = dato.valor
                 elif dato.tipo == "tramo" and self.seguimiento is None:
                     # alguien mandó la figura desde la consola: con el firmware original solo hay un cuadrado
                     self.seguimiento = Seguimiento(self.director.construir("cuadrado", 30))
@@ -114,7 +119,7 @@ class Aplicacion:
     def al_cerrar(self, motivo: str) -> None:
         with self._lock:
             self.enlace, self.firmware, self.seguimiento = None, None, None
-            self.d = 0.0
+            self.d = self.l = 0.0
             if self.registro:
                 self.registro.close()
                 self.registro = None
@@ -130,7 +135,7 @@ class Aplicacion:
             if puerto == SIMULADOR:
                 if self.pluma_simulador is None:
                     raise HTTPException(400, "Inicia la app con --simulador para usar el carro simulado.")
-                self.enlace = PuertoSimulado(self.al_recibir, self.al_cerrar, self.pluma_simulador, self.velocidad_demo)
+                self.enlace = PuertoSimulado(self.al_recibir, self.al_cerrar, self.pluma_simulador, self.velocidad_demo, self.lateral_simulador)
             elif puerto == DEMO:
                 if not self.log_demo:
                     raise HTTPException(400, "Inicia la app con --demo para usar la repetición.")
@@ -169,7 +174,7 @@ class Aplicacion:
             else:
                 orden = f.orden_serie() + "\n"
             try:
-                self.seguimiento = Seguimiento(f, self.d)
+                self.seguimiento = Seguimiento(f, self.d, self.l)
             except ValueError as e:
                 raise HTTPException(422, str(e))
             self.motores.clear()
@@ -179,9 +184,10 @@ class Aplicacion:
         self.emitir(self.estado())
 
 
-def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_simulador: float | None = None) -> FastAPI:
+def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_simulador: float | None = None,
+              lateral_simulador: float = 0.0) -> FastAPI:
     api = FastAPI(title="Carro trazador")
-    app = Aplicacion(log_demo, velocidad_demo, pluma_simulador)
+    app = Aplicacion(log_demo, velocidad_demo, pluma_simulador, lateral_simulador)
     api.state.trazador = app
 
     @api.on_event("startup")
@@ -211,7 +217,8 @@ def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_s
     def vista_previa(p: PedidoFigura):
         f = app.figura(p)
         try:
-            return {"figura": f.como_dict(app.d), "simulacion": simular(f, ParametrosCarro(b=app.b), d_pluma=app.d)}
+            return {"figura": f.como_dict(app.d, app.l),
+                    "simulacion": simular(f, ParametrosCarro(b=app.b), d_pluma=app.d, l_pluma=app.l)}
         except ValueError as e:
             raise HTTPException(422, str(e))
 

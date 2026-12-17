@@ -3,17 +3,17 @@ from __future__ import annotations
 
 import math
 
-from .figuras import ARCO, AVANCE, GIRO, Figura, plan
+from .figuras import ARCO, AVANCE, GIRO, Figura, plan, punta
 from .protocolo import Evento, Muestra
 
 MAX_RASTRO = 6000
 
 
 class Seguimiento:
-    def __init__(self, figura: Figura, d_pluma: float = 0.0):
+    def __init__(self, figura: Figura, d_pluma: float = 0.0, l_pluma: float = 0.0):
         self.figura = figura
-        self.d = d_pluma
-        self.pasos = plan(figura, d_pluma)     # lo que hace el carro, como calcularPaso() del firmware
+        self.d, self.l = d_pluma, l_pluma
+        self.pasos = plan(figura, d_pluma, l_pluma)    # lo que hace el carro, como calcularPaso() del firmware
         self.tramo: int | None = None          # índice (0..n-1) del paso en curso
         self.progreso = [0.0] * len(self.pasos)
         self.rastro: list[tuple[float, float] | None] = []   # punta del plumón; None = plumón arriba
@@ -54,7 +54,7 @@ class Seguimiento:
         self.pose = (m.x, m.y, m.theta)
         abajo = self.tramo is not None and self.pasos[self.tramo].abajo and not self.terminado
         if abajo:
-            self.punta = (m.x + self.d * math.cos(m.theta), m.y + self.d * math.sin(m.theta))
+            self.punta = punta(m.x, m.y, m.theta, self.d, self.l)
             u = self.rastro[-1] if self.rastro else None
             if u is None or math.dist(u, self.punta) > 0.05:
                 self.rastro.append(self.punta)

@@ -111,9 +111,9 @@ class Figura:
             pose = fin
         return salida
 
-    def como_dict(self, d_pluma: float = 0.0) -> dict:
+    def como_dict(self, d_pluma: float = 0.0, l_pluma: float = 0.0) -> dict:
         """Para la página: los pasos del carro, con los puntos por donde pasa la punta del plumón."""
-        pasos = plan(self, d_pluma)
+        pasos = plan(self, d_pluma, l_pluma)
         return {
             "tipo": self.tipo,
             "nombre": self.nombre,
@@ -121,6 +121,7 @@ class Figura:
             "horario": self.horario,
             "orden": self.orden_serie(),
             "d_pluma": d_pluma,
+            "l_pluma": l_pluma,
             "tramos": [
                 {"indice": i, "tipo": p.tramo.tipo,
                  "nombre": p.tramo.nombre + ("" if p.abajo else " (plumón arriba)"),
@@ -263,10 +264,30 @@ class Paso:
     punta: list[tuple[float, float]] = field(default_factory=list)  # recorrido de la punta (cm)
 
 
-def plan(figura: Figura, d: float = 0.0) -> list[Paso]:
+def maniobra(th: float, d: float, l: float) -> tuple[float, float]:
+    """Esquina con la punta en (d, l) respecto del eje (d adelante, l a la izquierda).
+
+    Mover s1 en el rumbo actual, girar th y mover s2 en el rumbo nuevo deja la punta en su sitio:
+    s1·h + s2·h' = d(h − h') + l(n − n'). Igual que maniobra() del firmware.
+    """
+    c, sn = math.cos(th), math.sin(th)
+    vx, vy = d * (1 - c) + l * sn, -d * sn + l * (1 - c)
+    if abs(sn) < 1e-3:
+        return vx, 0.0
+    s2 = vy / sn
+    return vx - s2 * c, s2
+
+
+def radio_eje(r: float, b: float, d: float, l: float) -> float:
+    """Radio del eje para que la punta vaya por el radio r (b < 0: arco a la derecha)."""
+    return math.sqrt(r ** 2 - d ** 2) + (-l if b < 0 else l)
+
+
+def plan(figura: Figura, d: float = 0.0, l: float = 0.0) -> list[Paso]:
     """Pasos del carro para que la punta del plumón, a d cm del eje, dibuje la figura.
 
     d > 0: el plumón va delante; d < 0: va detrás (como en el carro del 17/12, d = −21).
+    l > 0: la punta queda a la izquierda de la línea central del carro; l < 0: a la derecha.
     Avance: igual. Giro, con el plumón arriba: mover d (retroceder si va detrás), girar y deshacer
     ese movimiento, así la punta vuelve a la esquina. Arco de radio R: el eje va por √(R² − d²).
     """
@@ -275,19 +296,25 @@ def plan(figura: Figura, d: float = 0.0) -> list[Paso]:
         if t.tipo == AVANCE:
             pasos.append(Paso(t, True, i))
         elif t.tipo == ARCO:
-            if t.a <= abs(d):
+            if t.a <= abs(d) or radio_eje(t.a, t.b, d, l) <= 1:
                 raise ValueError(f"El radio ({t.a:g} cm) tiene que ser mayor que la distancia al plumón ({abs(d):g} cm).")
-            pasos.append(Paso(Tramo(ARCO, math.sqrt(t.a ** 2 - d ** 2), t.b), True, i))
-        elif d != 0:
-            pasos += [Paso(Tramo(AVANCE, d), False, i), Paso(t, False, i), Paso(Tramo(AVANCE, -d), False, i)]
+            pasos.append(Paso(Tramo(ARCO, radio_eje(t.a, t.b, d, l), t.b), True, i))
+        elif d != 0 or l != 0:
+            s1, s2 = maniobra(t.a, d, l)
+            pasos += [Paso(Tramo(AVANCE, s1), False, i), Paso(t, False, i), Paso(Tramo(AVANCE, s2), False, i)]
         else:
             pasos.append(Paso(t, False, i))
     # punta del plumón a lo largo de cada paso
     eje = Figura(figura.tipo, figura.parametros, figura.horario, [p.tramo for p in pasos])
     for p, g in zip(pasos, eje.geometria()):
         hs = _rumbos(g)
-        p.punta = [(x + d * math.cos(h), y + d * math.sin(h)) for (x, y), h in zip(g.puntos, hs)]
+        p.punta = [punta(x, y, h, d, l) for (x, y), h in zip(g.puntos, hs)]
     return pasos
+
+
+def punta(x: float, y: float, h: float, d: float, l: float = 0.0) -> tuple[float, float]:
+    """Punta del plumón con el eje en (x, y) y rumbo h."""
+    return x + d * math.cos(h) - l * math.sin(h), y + d * math.sin(h) + l * math.cos(h)
 
 
 def _rumbos(g: TramoGeometria) -> list[float]:
