@@ -54,7 +54,7 @@ const float D_PLUMA = -21.0f;
 // Desplazamiento de costado (cm) de la punta respecto de la línea central del carro:
 // positivo si queda a la izquierda (mirando hacia donde avanza), negativo a la derecha. MEDIR.
 // Con 0 se supone el plumón centrado. Si no es 0, la maniobra de cada esquina lo corrige también.
-const float L_PLUMA = 0.0f;
+const float L_PLUMA = 5.0f;    // medido el 17/12: 5 cm; a la izquierda según la foto (si está a la derecha, -5)
 
 // Del suelo (Robot.ino): con referencias de ~2 cm/s las ruedas se paraban.
 const float CORRECCION_DESFASE = 2.5f;   // frena la rueda adelantada en avances y giros
