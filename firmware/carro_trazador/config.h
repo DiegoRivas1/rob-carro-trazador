@@ -1,0 +1,50 @@
+// Configuración del carro. Valores tomados de firmware/original/Robot.ino (carro.c).
+#pragma once
+#include <Arduino.h>
+
+// ---- Pines -------------------------------------------------------------
+// Encoders (del mensaje de arranque de carro.c): izquierda D2/D4, derecha D3/D7.
+const byte encA[2] = {2, 3};   // canal A, con interrupción externa
+const byte encB[2] = {4, 7};   // canal B, da el sentido
+// L298N: ENA=5, ENB=6, IN1=12, IN2=11, IN3=10, IN4=8.
+const byte pwm[2] = {5, 6};    // ENA (izquierda), ENB (derecha)
+const byte in1[2] = {12, 10};
+const byte in2[2] = {11, 8};
+const byte PIN_SERVO = 13;     // pluma
+
+// Prueba de avance en banco: D2/D4 negativo, D3/D7 positivo.
+const int8_t SIGNO_ENCODER[2] = {-1, 1};
+const int8_t SIGNO_MOTOR[2] = {1, 1};
+
+// ---- Geometría -----------------------------------------------------------
+// C = 4,3·π cm por vuelta; N = {1021, 1048} flancos ascendentes de A por vuelta.
+const float CM_POR_PULSO[2] = {4.3f * PI / 1021, 4.3f * PI / 1048};
+const float B = 13.5f;         // separación entre ruedas (cm)
+
+// ---- Control ----------------------------------------------------------------
+const float kp = 6.0f, ki = 12.0f, kd = 0.0f;
+const float FF = 11.0f;        // avance directo: u = 11·ref + PID
+const float PWM_MAX = 145.0f;
+const float INTEGRAL_MAX = 65.0f;
+
+// ---- Movimiento ------------------------------------------------------------------
+const float V_CRUCERO = 5.0f;      // cm/s
+const float V_FINAL = 3.4f;        // cm/s en el último tramo, como en el log
+const float V_INICIO = 2.0f;       // cm/s al arrancar
+const float RAMPA = 3.0f;          // cm/s²
+const float ZONA_LENTA = 3.0f;     // cm antes del final
+const unsigned long PAUSA_TRAMO = 650;   // ms entre tramos
+const unsigned long T_FRENO = 250;       // ms con freno antes de apagar salidas
+const unsigned long T_SERVO = 700;       // ms para que la pluma termine de moverse
+const unsigned long T_ENLACE = 850;      // ms sin '.' desde la PC => se detiene
+const unsigned long T_FIGURA_MAX = 180000UL;
+
+const byte ANGULO_ARRIBA = 30, ANGULO_ABAJO = 20;
+
+// Del suelo (Robot.ino): con referencias de ~2 cm/s las ruedas se paraban.
+const float CORRECCION_DESFASE = 2.5f;   // frena la rueda adelantada en avances y giros
+const unsigned long T_IMPULSO = 250;     // ms de ayuda al arrancar un giro
+const float AVANCE_IMPULSO = 0.08f;      // cm: la ayuda se corta al moverse esto
+const float IMPULSO_ATRAS = 92, IMPULSO_ADELANTE = 75, IMPULSO_RAMPA = 0.16f;  // PWM y PWM/ms
+const unsigned long PERIODO_CONTROL = 25;  // ms
+const unsigned long PERIODO_LOG = 100;     // ms

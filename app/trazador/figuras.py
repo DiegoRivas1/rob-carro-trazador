@@ -1,0 +1,241 @@
+"""Figuras con patrón Builder (espejo de firmware/carro_trazador/figuras.h).
+
+    Tramo          un movimiento: avanzar, girar en el sitio o recorrer un arco
+    Figura         la lista de tramos, con su orden para el carro y su geometría
+    FiguraBuilder  arma la figura paso a paso: .avanzar(30).girar(90)...
+    DirectorFiguras decide qué figura es ("círculo 15", "cuadrado 30") y la arma
+
+Ángulos: positivo = antihorario (izquierda). Con ``horario(True)`` el builder invierte los giros,
+igual que el firmware, así "cuadrado 30" va a la derecha como en el log del carro.
+"""
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Callable
+
+AVANCE, GIRO, ARCO = "avance", "giro", "arco"
+MAX_TRAMOS = 24  # igual que en el firmware
+
+
+@dataclass(frozen=True)
+class Tramo:
+    tipo: str
+    a: float        # avance: cm · giro: rad · arco: radio en cm
+    b: float = 0.0  # arco: rad
+
+    @property
+    def nombre(self) -> str:
+        """El texto que imprime el firmware en 'TRAMO k ...'."""
+        if self.tipo == AVANCE:
+            return "avance"
+        giro = self.a if self.tipo == GIRO else self.b
+        return f"{self.tipo} {'derecha' if giro < 0 else 'izquierda'}"
+
+    @property
+    def dibuja(self) -> bool:
+        return self.tipo != GIRO
+
+    @property
+    def largo(self) -> float:
+        """Lo que recorre el centro del carro (cm); en un giro, lo que recorre cada rueda con B=1."""
+        if self.tipo == AVANCE:
+            return abs(self.a)
+        if self.tipo == ARCO:
+            return abs(self.a * self.b)
+        return abs(self.a)
+
+
+@dataclass(frozen=True)
+class Pose:
+    x: float
+    y: float
+    h: float
+
+
+@dataclass
+class TramoGeometria:
+    indice: int
+    tramo: Tramo
+    inicio: Pose
+    fin: Pose
+    puntos: list[tuple[float, float]]
+
+
+@dataclass
+class Figura:
+    tipo: str
+    parametros: tuple[float, ...]
+    horario: bool
+    tramos: list[Tramo] = field(default_factory=list)
+
+    @property
+    def nombre(self) -> str:
+        if self.tipo == "poligono":
+            return f"Polígono de {self.parametros[0]:g} lados de {self.parametros[1]:g}"
+        p = " × ".join(f"{v:g}" for v in self.parametros)
+        etiqueta = ETIQUETAS.get(self.tipo, self.tipo.title())
+        return f"{etiqueta} {p}"
+
+    def orden_serie(self) -> str:
+        """La línea que entiende el firmware nuevo: 'FIG CUADRADO 30 H'."""
+        p = " ".join(f"{v:g}" for v in self.parametros)
+        return f"FIG {self.tipo.upper()} {p} {'H' if self.horario else 'A'}"
+
+    def geometria(self, paso_cm: float = 0.5) -> list[TramoGeometria]:
+        """Recorre los tramos desde (0, 0) mirando a +x, como el carro al empezar."""
+        pose = Pose(0.0, 0.0, 0.0)
+        salida = []
+        for i, t in enumerate(self.tramos):
+            puntos = [(pose.x, pose.y)]
+            if t.tipo == AVANCE:
+                fin = Pose(pose.x + t.a * math.cos(pose.h), pose.y + t.a * math.sin(pose.h), pose.h)
+                puntos.append((fin.x, fin.y))
+            elif t.tipo == GIRO:
+                fin = Pose(pose.x, pose.y, _normal(pose.h + t.a))
+            else:
+                r, ang = t.a, t.b
+                lado = 1 if ang > 0 else -1
+                cx = pose.x - lado * r * math.sin(pose.h)
+                cy = pose.y + lado * r * math.cos(pose.h)
+                pasos = max(8, int(abs(r * ang) / paso_cm))
+                for k in range(1, pasos + 1):
+                    hk = pose.h + ang * k / pasos
+                    puntos.append((cx + lado * r * math.sin(hk), cy - lado * r * math.cos(hk)))
+                fin = Pose(puntos[-1][0], puntos[-1][1], _normal(pose.h + ang))
+            salida.append(TramoGeometria(i, t, pose, fin, puntos))
+            pose = fin
+        return salida
+
+    def como_dict(self) -> dict:
+        return {
+            "tipo": self.tipo,
+            "nombre": self.nombre,
+            "parametros": list(self.parametros),
+            "horario": self.horario,
+            "orden": self.orden_serie(),
+            "tramos": [
+                {"indice": g.indice, "tipo": g.tramo.tipo, "nombre": g.tramo.nombre,
+                 "dibuja": g.tramo.dibuja, "puntos": [list(p) for p in g.puntos]}
+                for g in self.geometria()
+            ],
+        }
+
+
+class FiguraBuilder:
+    def __init__(self, tipo: str, *parametros: float):
+        self._tipo = tipo
+        self._parametros = tuple(float(p) for p in parametros)
+        self._tramos: list[Tramo] = []
+        self._sentido = -1  # horario por defecto, como el carro
+
+    def horario(self, si: bool = True) -> "FiguraBuilder":
+        self._sentido = -1 if si else 1
+        return self
+
+    def avanzar(self, cm: float) -> "FiguraBuilder":
+        self._tramos.append(Tramo(AVANCE, float(cm)))
+        return self
+
+    def girar(self, grados: float) -> "FiguraBuilder":
+        """Grados positivos = en el sentido elegido con horario()."""
+        self._tramos.append(Tramo(GIRO, self._sentido * math.radians(grados)))
+        return self
+
+    def arco(self, radio: float, grados: float) -> "FiguraBuilder":
+        self._tramos.append(Tramo(ARCO, float(radio), self._sentido * math.radians(grados)))
+        return self
+
+    def construir(self) -> Figura:
+        if not self._tramos:
+            raise ValueError("La figura no tiene tramos.")
+        if len(self._tramos) > MAX_TRAMOS:
+            raise ValueError(f"La figura tiene {len(self._tramos)} tramos; el carro acepta {MAX_TRAMOS}.")
+        return Figura(self._tipo, self._parametros, self._sentido < 0, list(self._tramos))
+
+
+# ---- Director ----------------------------------------------------------------------
+Receta = Callable[[FiguraBuilder, tuple[float, ...]], None]
+
+
+def _poligono(b: FiguraBuilder, lados: int, lado: float) -> None:
+    for _ in range(lados):
+        b.avanzar(lado).girar(360 / lados)
+
+
+def _rectangulo(b: FiguraBuilder, p: tuple[float, ...]) -> None:
+    for _ in range(2):
+        b.avanzar(p[0]).girar(90).avanzar(p[1]).girar(90)
+
+
+def _estrella(b: FiguraBuilder, p: tuple[float, ...]) -> None:
+    for _ in range(5):
+        b.avanzar(p[0]).girar(144)
+
+
+ETIQUETAS = {
+    "cuadrado": "Cuadrado", "triangulo": "Triángulo", "rectangulo": "Rectángulo",
+    "circulo": "Círculo", "poligono": "Polígono", "estrella": "Estrella",
+}
+
+# nombre -> (parámetros que pide, receta, validación)
+RECETAS: dict[str, tuple[tuple[str, ...], Receta]] = {
+    "cuadrado": (("lado",), lambda b, p: _poligono(b, 4, p[0])),
+    "triangulo": (("lado",), lambda b, p: _poligono(b, 3, p[0])),
+    "rectangulo": (("ancho", "alto"), _rectangulo),
+    "circulo": (("radio",), lambda b, p: b.arco(p[0], 360)),
+    "poligono": (("lados", "lado"), lambda b, p: _poligono(b, int(p[0]), p[1])),
+    "estrella": (("lado",), _estrella),
+}
+
+SINONIMOS = {"circunferencia": "circulo", "hexagono": "poligono:6", "pentagono": "poligono:5",
+             "octogono": "poligono:8", "rombo": "cuadrado"}
+
+
+class DirectorFiguras:
+    """Decide qué figura es y le dice al builder cómo armarla."""
+
+    def construir(self, tipo: str, *parametros: float, horario: bool = True) -> Figura:
+        tipo = _limpiar(tipo)
+        if tipo in SINONIMOS:
+            destino = SINONIMOS[tipo]
+            if ":" in destino:
+                tipo, lados = destino.split(":")
+                parametros = (float(lados), *parametros)
+            else:
+                tipo = destino
+        if tipo not in RECETAS:
+            raise ValueError(f"No conozco la figura «{tipo}». Opciones: {', '.join(RECETAS)}.")
+        nombres, receta = RECETAS[tipo]
+        if len(parametros) < len(nombres):
+            raise ValueError(f"{ETIQUETAS[tipo]} necesita: {', '.join(nombres)}.")
+        parametros = tuple(float(p) for p in parametros[: len(nombres)])
+        if any(p <= 0 for p in parametros):
+            raise ValueError("Las medidas tienen que ser mayores que cero.")
+        if tipo == "poligono" and not 3 <= parametros[0] <= 10:
+            raise ValueError("Un polígono va de 3 a 10 lados.")
+        b = FiguraBuilder(tipo, *parametros).horario(horario)
+        receta(b, parametros)
+        return b.construir()
+
+    def desde_texto(self, texto: str) -> Figura:
+        """'círculo 15', 'cuadrado de 30 cm antihorario', 'polígono 6 20', 'hexágono 20'."""
+        limpio = _limpiar(texto)
+        horario = not re.search(r"\b(antihorario|anti|izquierda|a)\b", limpio)
+        numeros = [float(n) for n in re.findall(r"\d+(?:[.,]\d+)?", limpio.replace(",", "."))]
+        palabras = re.findall(r"[a-z]+", limpio)
+        tipo = next((p for p in palabras if p in RECETAS or p in SINONIMOS), None)
+        if tipo is None:
+            raise ValueError(f"No reconozco una figura en «{texto}».")
+        return self.construir(tipo, *numeros, horario=horario)
+
+
+def _limpiar(texto: str) -> str:
+    sin_tildes = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return sin_tildes.strip().lower()
+
+
+def _normal(a: float) -> float:
+    return (a + math.pi) % (2 * math.pi) - math.pi

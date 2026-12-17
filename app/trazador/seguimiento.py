@@ -1,0 +1,87 @@
+"""Estima por dónde va el carro dentro de la figura y qué parte del molde ya pintó."""
+from __future__ import annotations
+
+import math
+
+from .figuras import ARCO, AVANCE, GIRO, Figura
+from .protocolo import Evento, Muestra
+
+MAX_RASTRO = 6000
+
+
+class Seguimiento:
+    def __init__(self, figura: Figura):
+        self.figura = figura
+        self.tramo: int | None = None          # índice (0..n-1) del tramo en curso
+        self.progreso = [0.0] * len(figura.tramos)
+        self.rastro: list[tuple[float, float]] = []
+        self.pose: tuple[float, float, float] | None = None
+        self.terminado = False
+        self.motivo: str | None = None          # por qué se detuvo, si no terminó bien
+        self._anterior: Muestra | None = None
+        self._acumulado = 0.0
+
+    # ---- eventos del carro -------------------------------------------------------
+    def procesar(self, dato: Muestra | Evento) -> bool:
+        """Devuelve True si cambió algo que la página tiene que redibujar."""
+        if isinstance(dato, Muestra):
+            return self._muestra(dato)
+        if dato.tipo == "tramo":
+            k = dato.valor[0] - 1
+            if 0 <= k < len(self.progreso):
+                for i in range(k):           # si se perdió un STOP meta, lo anterior ya está hecho
+                    self.progreso[i] = max(self.progreso[i], 1.0)
+                self.tramo, self._acumulado = k, 0.0
+            return True
+        if dato.tipo == "meta" and self.tramo is not None:
+            self.progreso[self.tramo] = 1.0
+            return True
+        if dato.tipo == "fin":
+            self.progreso = [1.0] * len(self.progreso)
+            self.terminado, self.tramo = True, None
+            return True
+        if dato.tipo == "parada":
+            self.motivo = dato.texto
+            return True
+        return False
+
+    def _muestra(self, m: Muestra) -> bool:
+        a = self._anterior
+        self._anterior = m
+        self.pose = (m.x, m.y, m.theta)
+        if not self.rastro or math.dist(self.rastro[-1], (m.x, m.y)) > 0.05:
+            self.rastro.append((m.x, m.y))
+            del self.rastro[:-MAX_RASTRO]
+        if a is None or self.tramo is None or self.progreso[self.tramo] >= 1.0:
+            return True
+        t = self.figura.tramos[self.tramo]
+        if t.tipo == AVANCE:
+            self._acumulado += math.hypot(m.x - a.x, m.y - a.y)
+            total = abs(t.a)
+        else:
+            dh = (m.theta - a.theta + math.pi) % (2 * math.pi) - math.pi
+            self._acumulado += abs(dh)
+            total = abs(t.a) if t.tipo == GIRO else abs(t.b)
+        self.progreso[self.tramo] = min(0.99, self._acumulado / total)
+        return True
+
+    # ---- para la página --------------------------------------------------------------
+    @property
+    def lados(self) -> tuple[int, int]:
+        """(lados pintados, lados totales) contando solo tramos que dibujan."""
+        dibujan = [i for i, t in enumerate(self.figura.tramos) if t.tipo in (AVANCE, ARCO)]
+        return sum(self.progreso[i] >= 1.0 for i in dibujan), len(dibujan)
+
+    def estado(self, con_rastro: bool = False) -> dict:
+        hechos, total = self.lados
+        d = {
+            "tramo": self.tramo,
+            "progreso": [round(p, 3) for p in self.progreso],
+            "pose": self.pose,
+            "lados": [hechos, total],
+            "terminado": self.terminado,
+            "motivo": self.motivo,
+        }
+        if con_rastro:
+            d["rastro"] = self.rastro
+        return d

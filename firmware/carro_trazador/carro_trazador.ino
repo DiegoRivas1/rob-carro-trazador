@@ -1,0 +1,231 @@
+// carro_trazador: carro diferencial (L298N + 2 encoders) que dibuja figuras con una pluma en servo.
+//
+// Parte de carro.c (firmware/original/Robot.ino): mismo control PID por rueda, misma odometría,
+// mismo log CSV y los mismos mensajes (TRAMO, STOP meta, SALIDAS OFF), así la app de la PC lee los dos.
+// Lo nuevo: la figura ya no está fija como "CUADRADO30"; la arma el Director con el FiguraBuilder.
+//
+// Órdenes por el puerto serie (115200, una por línea):
+//   FIG CUADRADO 30 H     dibuja (también TRIANGULO, RECTANGULO a b, CIRCULO r, POLIGONO n lado, ESTRELLA)
+//   .                     latido de la PC; sin latido por 850 ms el carro se detiene
+//   !                     parada inmediata
+//   U / L                 pluma arriba / abajo (en reposo)
+//   Z                     reinicia la odometría (en reposo)
+//   ?                     responde LISTO
+#include <Servo.h>
+#include <avr/wdt.h>
+#include <util/atomic.h>
+#include "config.h"
+#include "figuras.h"
+
+volatile long ticks[2];
+Servo servo;
+
+Figura figura;
+uint8_t tramo;            // índice del tramo en curso
+enum Estado : uint8_t { REPOSO, BAJANDO_PLUMA, MOVIENDO, FRENANDO, PAUSA };
+Estado estado = REPOSO;
+
+long base[2], previo[2];
+float ref[2], vel[2], integral[2], anterior[2], vObjetivo;
+float x, y, h;
+unsigned long tiempo, registro, marca, contacto, inicioFigura, inicioTramo, ultimoPulso[2];
+float recorrido[2];       // cm de cada rueda en el tramo actual
+char linea[40]; uint8_t largo;
+
+void izquierda() { ticks[0] += (digitalRead(encB[0]) ? 1 : -1) * SIGNO_ENCODER[0]; }
+void derecha()   { ticks[1] += (digitalRead(encB[1]) ? 1 : -1) * SIGNO_ENCODER[1]; }
+
+float limitar(float v, float m) { return v > m ? m : (v < -m ? -m : v); }
+float normal(float a) { while (a > PI) a -= TWO_PI; while (a < -PI) a += TWO_PI; return a; }
+float signo(float v) { return v < 0 ? -1.0f : 1.0f; }
+
+void motor(byte i, int u) {
+  u *= SIGNO_MOTOR[i];
+  digitalWrite(in1[i], u > 0); digitalWrite(in2[i], u < 0);
+  analogWrite(pwm[i], abs(u));
+}
+void frenar() {  // freno activo: IN1 = IN2 = HIGH
+  for (byte i = 0; i < 2; i++) { ref[i] = integral[i] = 0; digitalWrite(in1[i], HIGH); digitalWrite(in2[i], HIGH); analogWrite(pwm[i], 255); }
+}
+void parar() {
+  for (byte i = 0; i < 2; i++) { ref[i] = integral[i] = 0; analogWrite(pwm[i], 0); digitalWrite(in1[i], LOW); digitalWrite(in2[i], LOW); }
+}
+void pluma(byte angulo) { servo.write(angulo); }
+
+void terminar(const __FlashStringHelper* motivo) {
+  parar(); pluma(ANGULO_ARRIBA); estado = REPOSO;
+  Serial.println(motivo);
+}
+
+// ---- Tramos ------------------------------------------------------------------
+const char* nombreTramo(const Tramo& t) {
+  if (t.tipo == AVANCE) return "avance";
+  float giro = t.tipo == GIRO ? t.a : t.b;
+  if (t.tipo == GIRO) return giro < 0 ? "giro derecha" : "giro izquierda";
+  return giro < 0 ? "arco derecha" : "arco izquierda";
+}
+
+void comenzarTramo(const long n[2], unsigned long t) {
+  base[0] = n[0]; base[1] = n[1];
+  for (byte i = 0; i < 2; i++) { integral[i] = 0; anterior[i] = 0; ultimoPulso[i] = t; }
+  vObjetivo = V_INICIO; inicioTramo = t; recorrido[0] = recorrido[1] = 0;
+  estado = MOVIENDO;
+  Serial.print(F("TRAMO ")); Serial.print(tramo + 1); Serial.print(' ');
+  Serial.println(nombreTramo(figura.tramos[tramo]));
+}
+
+// Calcula las referencias de rueda del tramo y avisa si ya llegó.
+bool referencias(const long n[2], float dt) {
+  const Tramo& t = figura.tramos[tramo];
+  float dL = (n[0] - base[0]) * CM_POR_PULSO[0];
+  float dR = (n[1] - base[1]) * CM_POR_PULSO[1];
+  recorrido[0] = dL; recorrido[1] = dR;
+  float falta;                      // cm que le quedan a la rueda o al centro
+  float kL, kR;                     // reparto de velocidad entre ruedas
+  if (t.tipo == AVANCE) {
+    falta = fabs(t.a) - fabs((dL + dR) / 2);
+    kL = kR = signo(t.a);
+  } else if (t.tipo == GIRO) {
+    float girado = (dR - dL) / B;
+    falta = (fabs(t.a) - fabs(girado)) * B / 2;
+    kL = -signo(t.a); kR = signo(t.a);
+  } else {                          // ARCO de radio t.a, ángulo t.b
+    float girado = (dR - dL) / B;
+    falta = (fabs(t.b) - fabs(girado)) * t.a;
+    float r = B / (2 * t.a);
+    kL = t.b > 0 ? 1 - r : 1 + r;   // antihorario: la derecha va más rápido
+    kR = t.b > 0 ? 1 + r : 1 - r;
+  }
+  if (falta <= 0) return true;
+  float destino = falta < ZONA_LENTA ? V_FINAL : V_CRUCERO;
+  vObjetivo = vObjetivo < destino ? min(destino, vObjetivo + RAMPA * dt) : destino;
+  ref[0] = vObjetivo * kL; ref[1] = vObjetivo * kR;
+  if (t.tipo != ARCO) {             // como en Robot.ino: frenar la rueda que va adelantada
+    float ventaja = fabs(dL) - fabs(dR);
+    byte adelantada = ventaja > 0 ? 0 : 1;
+    float m = max(0.0f, vObjetivo - CORRECCION_DESFASE * fabs(ventaja));
+    ref[adelantada] = m * signo(ref[adelantada]);
+  }
+  return false;
+}
+
+// Mismo PID por rueda de control() en Robot.ino.
+void control(float dt, unsigned long t) {
+  for (byte i = 0; i < 2; i++) {
+    if (fabs(ref[i]) < 0.15) { motor(i, 0); integral[i] = 0; ultimoPulso[i] = t; continue; }
+    if (t - ultimoPulso[i] > 700 && fabs(ref[i]) > 0.6) { terminar(F("Fallo encoder o sentido")); return; }
+    float error = ref[i] - vel[i];
+    integral[i] = limitar(integral[i] + ki * error * dt, INTEGRAL_MAX);
+    float u = FF * ref[i] + kp * error + integral[i] + kd * (error - anterior[i]) / dt;
+    anterior[i] = error;
+    // Impulso breve para vencer la fricción al girar (de Robot.ino).
+    if (figura.tramos[tramo].tipo == GIRO && t - inicioTramo < T_IMPULSO && fabs(recorrido[i]) < AVANCE_IMPULSO) {
+      float impulso = (ref[i] < 0 ? IMPULSO_ATRAS : IMPULSO_ADELANTE) + IMPULSO_RAMPA * (t - inicioTramo);
+      u = signo(ref[i]) * max(fabs(u), impulso);
+    }
+    motor(i, u * ref[i] > 0 ? (int)limitar(u, PWM_MAX) : 0);
+  }
+}
+
+// ---- Órdenes -----------------------------------------------------------------
+void ordenLinea(unsigned long t) {
+  linea[largo] = 0;
+  for (uint8_t i = 0; i < largo; i++) linea[i] = toupper(linea[i]);
+  if (estado != REPOSO) { largo = 0; return; }
+  if (!strncmp(linea, "FIG ", 4)) {
+    if (!Director::desdeOrden(linea + 4, figura)) { Serial.println(F("ERROR figura")); largo = 0; return; }
+    Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(figura.n);
+    tramo = 0; x = y = h = 0;
+    contacto = inicioFigura = marca = t;
+    pluma(ANGULO_ABAJO);
+    estado = BAJANDO_PLUMA;
+  } else if (largo == 1) {
+    char c = linea[0];
+    if (c == 'U' || c == 'L') pluma(c == 'U' ? ANGULO_ARRIBA : ANGULO_ABAJO);
+    else if (c == 'Z') { ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { ticks[0] = ticks[1] = 0; } previo[0] = previo[1] = 0; x = y = h = 0; }
+    else if (c == '?') Serial.println(F("LISTO carro_trazador v1"));
+  }
+  largo = 0;
+}
+
+void leerSerie(unsigned long t) {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '!') { if (estado != REPOSO) terminar(F("STOP usuario")); largo = 0; continue; }
+    if (c == '.') { contacto = t; continue; }
+    if (c == '\n' || c == '\r') { if (largo) ordenLinea(t); continue; }
+    if (largo < sizeof(linea) - 1) linea[largo++] = c;
+  }
+}
+
+// ---- Arduino ----------------------------------------------------------------------
+void setup() {
+  wdt_disable();
+  Serial.begin(115200);
+  for (byte i = 0; i < 2; i++) {
+    pinMode(pwm[i], OUTPUT); analogWrite(pwm[i], 0);
+    pinMode(in1[i], OUTPUT); digitalWrite(in1[i], LOW);
+    pinMode(in2[i], OUTPUT); digitalWrite(in2[i], LOW);
+    pinMode(encA[i], INPUT_PULLUP); pinMode(encB[i], INPUT_PULLUP);
+  }
+  attachInterrupt(digitalPinToInterrupt(encA[0]), izquierda, RISING);
+  attachInterrupt(digitalPinToInterrupt(encA[1]), derecha, RISING);
+  servo.attach(PIN_SERVO); pluma(ANGULO_ARRIBA);
+  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA"));
+  Serial.print(F("Separacion (cm) = ")); Serial.println(B);
+  Serial.println(F("ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"));
+  tiempo = millis();
+  wdt_enable(WDTO_500MS);
+}
+
+void loop() {
+  wdt_reset();
+  unsigned long t = millis();
+  leerSerie(t);
+  if (t - tiempo < PERIODO_CONTROL) return;
+  float dt = (t - tiempo) * 0.001f; tiempo = t;
+
+  long n[2];
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { n[0] = ticks[0]; n[1] = ticks[1]; }
+  float d[2];
+  for (byte i = 0; i < 2; i++) {
+    long dn = n[i] - previo[i]; previo[i] = n[i];
+    if (dn) ultimoPulso[i] = t;
+    d[i] = dn * CM_POR_PULSO[i];
+    vel[i] = d[i] / dt;
+  }
+  float ds = (d[0] + d[1]) / 2, dh = (d[1] - d[0]) / B;
+  x += ds * cos(h + dh / 2); y += ds * sin(h + dh / 2); h = normal(h + dh);
+
+  bool activa = estado != REPOSO;
+  if (activa && t - contacto > T_ENLACE) terminar(F("STOP enlace"));
+  else if (activa && t - inicioFigura > T_FIGURA_MAX) terminar(F("STOP tiempo total"));
+
+  switch (estado) {
+    case BAJANDO_PLUMA:
+      if (t - marca >= T_SERVO) comenzarTramo(n, t);
+      break;
+    case MOVIENDO:
+      if (referencias(n, dt)) { frenar(); marca = t; estado = FRENANDO; Serial.println(F("STOP meta")); }
+      else control(dt, t);
+      break;
+    case FRENANDO:
+      if (t - marca >= T_FRENO) { parar(); marca = t; estado = PAUSA; Serial.println(F("SALIDAS OFF")); }
+      break;
+    case PAUSA:
+      if (t - marca < PAUSA_TRAMO) break;
+      if (fabs(vel[0]) > 0.1f || fabs(vel[1]) > 0.1f) { terminar(F("STOP movimiento en pausa")); break; }
+      if (++tramo >= figura.n) { terminar(F("FIGURA FIN")); break; }
+      comenzarTramo(n, t);
+      break;
+    default: break;
+  }
+
+  if (t - registro >= PERIODO_LOG) {
+    registro = t; Serial.print(t);
+    for (byte i = 0; i < 2; i++) { Serial.print(','); Serial.print(n[i]); }
+    float datos[] = {x, y, h, 0, 0, ref[0], ref[1], vel[0], vel[1], ref[0] - vel[0], ref[1] - vel[1]};
+    for (float a : datos) { Serial.print(','); Serial.print(a, 3); }
+    Serial.println();
+  }
+}

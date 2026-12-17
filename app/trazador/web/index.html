@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="es" data-tema="ambar">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Carro trazador</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/estilo.css">
+  <script>try { const t = localStorage.getItem('tema'); if (t) document.documentElement.dataset.tema = t; } catch {}</script>
+</head>
+<body>
+<div class="marco">
+  <aside class="lateral">
+    <div class="marca">
+      <span class="display marca-nombre">Carro trazador</span>
+      <span class="marca-sub">Curso de Robótica, UNSA</span>
+    </div>
+
+    <section class="bloque" aria-labelledby="t-conexion">
+      <h2 id="t-conexion" class="titulo-bloque">Conexión</h2>
+      <div class="placa" id="placa" data-conectado="false">
+        <span class="placa-puerto display" id="placa-puerto">Sin carro</span>
+        <span class="placa-firmware" id="placa-firmware">Conecta el cable USB</span>
+      </div>
+      <label class="campo-etiqueta" for="puertos">Puerto</label>
+      <div class="fila">
+        <select id="puertos" class="campo"></select>
+        <button class="boton-icono" id="refrescar" type="button" aria-label="Buscar puertos de nuevo">↻</button>
+      </div>
+      <button class="boton-principal ancho" id="conectar" type="button">Conectar</button>
+    </section>
+
+    <section class="bloque" aria-labelledby="t-molde">
+      <h2 id="t-molde" class="titulo-bloque">Molde</h2>
+      <p class="ayuda">Una foto o dibujo de la figura. Se ajusta al tamaño de la figura.</p>
+      <label class="boton-secundario ancho">
+        <input type="file" id="molde" accept="image/*" hidden>
+        <span id="molde-nombre">Elegir imagen</span>
+      </label>
+      <label class="campo-etiqueta" for="opacidad">Transparencia del molde</label>
+      <input type="range" id="opacidad" min="0" max="100" value="45">
+    </section>
+
+    <section class="bloque tema-bloque" aria-labelledby="t-tema">
+      <h2 id="t-tema" class="titulo-bloque">Tema</h2>
+      <div class="temas" role="group" aria-labelledby="t-tema">
+        <button type="button" data-tema="ambar" aria-label="Azul y ámbar"><i style="--c:#ffb020"></i></button>
+        <button type="button" data-tema="menta" aria-label="Azul y menta"><i style="--c:#2ee6b6"></i></button>
+        <button type="button" data-tema="violeta" aria-label="Azul y violeta"><i style="--c:#a970ff"></i></button>
+      </div>
+    </section>
+  </aside>
+
+  <main class="centro">
+    <section class="vacio" id="vacio">
+      <h1 class="display titulo-tema">Conecta el carro</h1>
+      <ol class="pasos">
+        <li>Une el Arduino a la PC con el cable USB.</li>
+        <li>Cierra el monitor serie del IDE de Arduino: el puerto solo lo puede usar un programa.</li>
+        <li>Elige el puerto a la izquierda y pulsa Conectar.</li>
+      </ol>
+      <p class="ayuda">Mientras no haya conexión esta página no muestra nada: todo lo que ves sale del monitor serie del carro.</p>
+    </section>
+
+    <section class="trabajo" id="trabajo" hidden>
+      <header class="cabecera">
+        <div>
+          <h1 class="display figura-nombre" id="figura-nombre">Elige una figura</h1>
+          <p class="estado-texto" id="estado-texto">El carro está quieto.</p>
+        </div>
+        <div class="contador" id="contador" hidden>
+          <span class="display contador-num" id="contador-num">0</span>
+          <span class="contador-de" id="contador-de">de 4 lados</span>
+        </div>
+      </header>
+
+      <div class="hoja" id="hoja">
+        <canvas id="lienzo" aria-label="Hoja con el molde, la figura y la posición del carro"></canvas>
+        <div class="leyenda">
+          <span><i class="l-molde"></i>Figura</span>
+          <span><i class="l-pintado"></i>Pintado</span>
+          <span><i class="l-rastro"></i>Camino real</span>
+        </div>
+        <p class="pose" id="pose"></p>
+      </div>
+
+      <details class="consola" id="consola">
+        <summary>Monitor serie</summary>
+        <pre id="consola-texto" aria-live="off"></pre>
+        <form class="fila" id="consola-form">
+          <input class="campo" id="consola-entrada" placeholder="Orden para el carro, por ejemplo ?" autocomplete="off">
+          <button class="boton-secundario" type="submit">Enviar</button>
+        </form>
+      </details>
+    </section>
+  </main>
+
+  <aside class="derecha" id="derecha" hidden>
+    <section class="tarjeta panel">
+      <h2 class="titulo-seccion">Figura</h2>
+      <div class="chips" id="tipos" role="group" aria-label="Tipo de figura"></div>
+      <div class="medidas" id="medidas"></div>
+      <div class="chips" role="group" aria-label="Sentido">
+        <button type="button" data-sentido="h" aria-pressed="true">Horario</button>
+        <button type="button" data-sentido="a" aria-pressed="false">Antihorario</button>
+      </div>
+      <form id="texto-form">
+        <label class="campo-etiqueta" for="texto-figura">O escríbela</label>
+        <input class="campo" id="texto-figura" placeholder="hexágono 20" autocomplete="off">
+      </form>
+      <p class="aviso" id="aviso" role="status"></p>
+      <div class="acciones">
+        <button class="boton-secundario" id="previa" type="button">Ver cómo la dibuja</button>
+        <button class="boton-principal" id="dibujar" type="button">Dibujar</button>
+      </div>
+      <button class="boton-parar" id="parar" type="button">Parar el carro</button>
+    </section>
+
+    <section class="tarjeta panel">
+      <h2 class="titulo-seccion">Motores <span class="sub" id="motores-modo">en vivo</span></h2>
+      <canvas id="grafica" height="180" aria-label="Velocidad pedida y medida de cada rueda"></canvas>
+      <div class="leyenda leyenda-motores">
+        <span><i class="l-izq"></i>Izquierda</span>
+        <span><i class="l-der"></i>Derecha</span>
+        <span><i class="l-ref"></i>Pedida</span>
+      </div>
+    </section>
+  </aside>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
