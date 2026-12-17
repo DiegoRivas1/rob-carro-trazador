@@ -24,8 +24,10 @@ const float B = 13.5f;         // separación entre ruedas (cm)
 // ---- Control ----------------------------------------------------------------
 const float kp = 6.0f, ki = 12.0f, kd = 0.0f;
 const float FF = 11.0f;        // avance directo: u = 11·ref + PID
-const float PWM_MAX = 145.0f;
-const float INTEGRAL_MAX = 65.0f;
+// Robot.ino usaba 145 y 65. En los retrocesos del 17/12 la rueda izquierda se paró con 145:
+// se deja más margen para que el integrador pueda empujarla.
+const float PWM_MAX = 190.0f;
+const float INTEGRAL_MAX = 100.0f;
 
 // ---- Movimiento ------------------------------------------------------------------
 const float V_CRUCERO = 5.0f;      // cm/s
@@ -44,15 +46,15 @@ const unsigned long T_FIGURA_MAX = 400000UL;
 
 const byte ANGULO_ARRIBA = 30, ANGULO_ABAJO = 20;
 
-// Distancia (cm) del centro entre las dos ruedas a la punta del plumón, hacia adelante.
-// MEDIR con regla: 15 es lo que se estima de la foto del 17/12. Con 0 el carro dibuja sin compensar.
-// Con el plumón adelantado, en cada esquina el carro levanta el plumón, avanza D_PLUMA, gira,
-// retrocede D_PLUMA y lo vuelve a bajar: así la punta queda justo en la esquina.
-const float D_PLUMA = 15.0f;
+// Distancia (cm) del centro entre las dos ruedas a la punta del plumón, medida en el sentido en que
+// avanza el carro: positiva si el plumón va delante, negativa si va detrás. Con 0 no se compensa.
+// Medido el 17/12: 21 cm, detrás. En cada esquina el carro levanta el plumón, retrocede 21 cm, gira,
+// avanza 21 cm y lo vuelve a bajar: así la punta queda justo en la esquina.
+const float D_PLUMA = -21.0f;
 
 // Del suelo (Robot.ino): con referencias de ~2 cm/s las ruedas se paraban.
 const float CORRECCION_DESFASE = 2.5f;   // frena la rueda adelantada en avances y giros
-const unsigned long T_IMPULSO = 250;     // ms de ayuda al arrancar un giro
+const unsigned long T_IMPULSO = 250;     // ms de ayuda al arrancar cada paso (giro, avance o retroceso)
 const float AVANCE_IMPULSO = 0.08f;      // cm: la ayuda se corta al moverse esto
 const float IMPULSO_ATRAS = 92, IMPULSO_ADELANTE = 75, IMPULSO_RAMPA = 0.16f;  // PWM y PWM/ms
 const unsigned long PERIODO_CONTROL = 25;  // ms

@@ -80,11 +80,11 @@ const char* nombreTramo(const Tramo& t) {
 }
 
 // ---- Compensación del plumón adelantado --------------------------------------
-uint8_t subpasos(const Tramo& f) { return (f.tipo == GIRO && D_PLUMA > 0) ? 3 : 1; }
+uint8_t subpasos(const Tramo& f) { return (f.tipo == GIRO && D_PLUMA != 0) ? 3 : 1; }
 
 // Paso del carro para (tramo, sub). Avance: igual, plumón abajo. Arco de radio R: el centro de las
-// ruedas va por un radio √(R² − d²) y la punta, d por delante, queda sobre el radio R. Giro:
-// avanzar d, girar, retroceder d, con el plumón arriba.
+// ruedas va por un radio √(R² − d²) y la punta, a d del eje, queda sobre el radio R. Giro, con el
+// plumón arriba: mover d (retroceder si el plumón va detrás), girar y deshacer ese movimiento.
 Paso calcularPaso() {
   const Tramo& f = figura.tramos[tramo];
   if (f.tipo == AVANCE) return {f, true};
@@ -159,8 +159,8 @@ void control(float dt, unsigned long t) {
     integral[i] = limitar(integral[i] + ki * error * dt, INTEGRAL_MAX);
     float u = FF * ref[i] + kp * error + integral[i] + kd * (error - anterior[i]) / dt;
     anterior[i] = error;
-    // Impulso breve para vencer la fricción al girar (de Robot.ino).
-    if (paso.t.tipo == GIRO && t - inicioTramo < T_IMPULSO && fabs(recorrido[i]) < AVANCE_IMPULSO) {
+    // Impulso breve para vencer la fricción al arrancar (de Robot.ino, ahora en todos los pasos).
+    if (t - inicioTramo < T_IMPULSO && fabs(recorrido[i]) < AVANCE_IMPULSO) {
       float impulso = (ref[i] < 0 ? IMPULSO_ATRAS : IMPULSO_ADELANTE) + IMPULSO_RAMPA * (t - inicioTramo);
       u = signo(ref[i]) * max(fabs(u), impulso);
     }
@@ -176,7 +176,7 @@ void ordenLinea(unsigned long t) {
   if (!strncmp(linea, "FIG ", 4)) {
     if (!Director::desdeOrden(linea + 4, figura)) { Serial.println(F("ERROR figura")); largo = 0; return; }
     for (uint8_t i = 0; i < figura.n; i++)
-      if (figura.tramos[i].tipo == ARCO && figura.tramos[i].a <= D_PLUMA) {
+      if (figura.tramos[i].tipo == ARCO && figura.tramos[i].a <= fabs(D_PLUMA)) {
         Serial.println(F("ERROR el radio debe ser mayor que la distancia al plumon")); largo = 0; return;
       }
     Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(totalPasos());

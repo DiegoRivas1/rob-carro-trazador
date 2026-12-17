@@ -264,20 +264,21 @@ class Paso:
 
 
 def plan(figura: Figura, d: float = 0.0) -> list[Paso]:
-    """Pasos del carro para que la punta, d cm por delante del eje, dibuje la figura.
+    """Pasos del carro para que la punta del plumón, a d cm del eje, dibuje la figura.
 
-    Avance: igual. Giro: avanzar d, girar, retroceder d, con el plumón arriba, así la punta
-    vuelve a la esquina. Arco de radio R: el eje va por √(R² − d²) y la punta queda sobre R.
+    d > 0: el plumón va delante; d < 0: va detrás (como en el carro del 17/12, d = −21).
+    Avance: igual. Giro, con el plumón arriba: mover d (retroceder si va detrás), girar y deshacer
+    ese movimiento, así la punta vuelve a la esquina. Arco de radio R: el eje va por √(R² − d²).
     """
     pasos: list[Paso] = []
     for i, t in enumerate(figura.tramos):
         if t.tipo == AVANCE:
             pasos.append(Paso(t, True, i))
         elif t.tipo == ARCO:
-            if t.a <= d:
-                raise ValueError(f"El radio ({t.a:g} cm) tiene que ser mayor que la distancia al plumón ({d:g} cm).")
+            if t.a <= abs(d):
+                raise ValueError(f"El radio ({t.a:g} cm) tiene que ser mayor que la distancia al plumón ({abs(d):g} cm).")
             pasos.append(Paso(Tramo(ARCO, math.sqrt(t.a ** 2 - d ** 2), t.b), True, i))
-        elif d > 0:
+        elif d != 0:
             pasos += [Paso(Tramo(AVANCE, d), False, i), Paso(t, False, i), Paso(Tramo(AVANCE, -d), False, i)]
         else:
             pasos.append(Paso(t, False, i))

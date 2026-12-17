@@ -136,3 +136,16 @@ def test_seguimiento_con_simulador():
     assert None in seg.rastro and len(trazos) > 20
     # la punta empieza y termina en (15, 0): el triángulo cierra
     assert math.dist(trazos[0], (15, 0)) < 0.6 and math.dist(trazos[-1], (15, 0)) < 1.0
+
+
+def test_plumon_detras_retrocede_primero():
+    from trazador.figuras import plan
+    pasos = plan(director.desde_texto("cuadrado 10"), -21)
+    assert [p.tramo.nombre for p in pasos[:4]] == ["avance", "retroceso", "giro derecha", "avance"]
+    assert pasos[1].tramo.a == -21 and pasos[3].tramo.a == 21
+    lados = [p.punta for p in pasos if p.abajo]
+    esquinas = [(-21, 0), (-11, 0), (-11, -10), (-21, -10), (-21, 0)]
+    for k, lado in enumerate(lados):
+        assert lado[0] == pytest.approx(esquinas[k], abs=1e-9) and lado[-1] == pytest.approx(esquinas[k + 1], abs=1e-9)
+    with pytest.raises(ValueError):
+        plan(director.desde_texto("circulo 20"), -21)
