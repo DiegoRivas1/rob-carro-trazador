@@ -177,6 +177,13 @@ def _rectangulo(b: FiguraBuilder, p: tuple[float, ...]) -> None:
         b.avanzar(p[0]).girar(90).avanzar(p[1]).girar(90)
 
 
+def _casa(b: FiguraBuilder, p: tuple[float, ...]) -> None:
+    """El cuadrado y, sobre su primer lado, un techo de triángulo equilátero, en un solo trazo."""
+    l = p[0]
+    b.avanzar(l).girar(90).avanzar(l).girar(90).avanzar(l).girar(90).avanzar(l)
+    b.girar(30).avanzar(l).girar(120).avanzar(l)
+
+
 def _estrella(b: FiguraBuilder, p: tuple[float, ...]) -> None:
     for _ in range(5):
         b.avanzar(p[0]).girar(144)
@@ -184,7 +191,7 @@ def _estrella(b: FiguraBuilder, p: tuple[float, ...]) -> None:
 
 ETIQUETAS = {
     "cuadrado": "Cuadrado", "triangulo": "Triángulo", "rectangulo": "Rectángulo",
-    "circulo": "Círculo", "poligono": "Polígono", "estrella": "Estrella",
+    "circulo": "Círculo", "poligono": "Polígono", "estrella": "Estrella", "casa": "Casa",
     "recta": "Recta", "giro": "Giro", "esquina": "Esquina",
 }
 
@@ -196,6 +203,7 @@ RECETAS: dict[str, tuple[tuple[str, ...], Receta]] = {
     "circulo": (("radio",), lambda b, p: b.arco(p[0], 360)),
     "poligono": (("lados", "lado"), lambda b, p: _poligono(b, int(p[0]), p[1])),
     "estrella": (("lado",), _estrella),
+    "casa": (("lado",), _casa),
     # pruebas sueltas para calibrar el carro
     "recta": (("largo",), lambda b, p: b.avanzar(p[0])),
     "giro": (("grados",), lambda b, p: b.girar(p[0])),

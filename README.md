@@ -48,7 +48,8 @@ DirectorFiguras().desde_texto("hexágono de 20 cm antihorario")  # -> Polígono 
 FiguraBuilder("mi_figura", 30).avanzar(30).girar(90).arco(10, 180).construir()
 ```
 
-Figuras incluidas: cuadrado, triángulo, rectángulo, círculo, polígono (3 a 10 lados) y estrella.
+Figuras incluidas: cuadrado, triángulo, rectángulo, círculo, polígono (3 a 10 lados), estrella y casa
+(cuadrado con techo de triángulo, en un solo trazo).
 Además hay pruebas sueltas para calibrar: `RECTA 30` (solo avanza), `GIRO 90` (solo gira) y `ESQUINA 10`
 (lado, giro de 90° y lado: muestra si `D_PLUMA` y `L_PLUMA` están bien).
 Para agregar una, escribe su receta en los dos lados: `Director` en `figuras.h` y `RECETAS` en `figuras.py`.

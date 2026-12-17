@@ -279,7 +279,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(encA[0]), izquierda, RISING);
   attachInterrupt(digitalPinToInterrupt(encA[1]), derecha, RISING);
   servo.attach(PIN_SERVO); pluma(false);
-  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA RECTA GIRO ESQUINA"));
+  Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA CASA RECTA GIRO ESQUINA"));
   Serial.print(F("Separacion (cm) = ")); Serial.println(B);
   Serial.print(F("Pluma (cm) = ")); Serial.println(D_PLUMA);
   Serial.print(F("Pluma lateral (cm) = ")); Serial.println(L_PLUMA);

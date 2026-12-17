@@ -77,12 +77,18 @@ inline void rectangulo(FiguraBuilder& b, float ancho, float alto) {
   for (uint8_t i = 0; i < 2; i++) b.avanzar(ancho).girar(90).avanzar(alto).girar(90);
 }
 inline void circulo(FiguraBuilder& b, float radio) { b.arco(radio, 360); }
+// Casa: el cuadrado y, sobre su primer lado, un techo de triángulo equilátero, en un solo trazo.
+// Lados: techo-base, pared, piso, pared, y luego las dos aguas del techo (giros de 30° y 120°).
+inline void casa(FiguraBuilder& b, float lado) {
+  b.avanzar(lado).girar(90).avanzar(lado).girar(90).avanzar(lado).girar(90).avanzar(lado)
+   .girar(30).avanzar(lado).girar(120).avanzar(lado);
+}
 inline void estrella(FiguraBuilder& b, float lado) {
   for (uint8_t i = 0; i < 5; i++) b.avanzar(lado).girar(144);
 }
 
 // Orden: "<FIGURA> <p1> [p2] [H|A]". H = horario (por defecto), A = antihorario.
-//   CUADRADO 30 | TRIANGULO 25 | RECTANGULO 30 20 | CIRCULO 15 | POLIGONO 6 20 | ESTRELLA 25
+//   CUADRADO 30 | TRIANGULO 25 | RECTANGULO 30 20 | CIRCULO 15 | POLIGONO 6 20 | ESTRELLA 25 | CASA 15
 //   Pruebas sueltas: RECTA 30 | GIRO 90 | ESQUINA 10 (lado, giro de 90°, lado: para calibrar el plumón)
 // Modifica la línea (usa strtok). Devuelve false si no reconoce la orden o los números.
 inline bool desdeOrden(char* linea, Figura& salida) {
@@ -103,6 +109,7 @@ inline bool desdeOrden(char* linea, Figura& salida) {
   else if (!strcmp(f, "TRIANGULO")) triangulo(b, p1);
   else if (!strcmp(f, "CIRCULO")) circulo(b, p1);
   else if (!strcmp(f, "ESTRELLA")) estrella(b, p1);
+  else if (!strcmp(f, "CASA")) casa(b, p1);
   else if (!strcmp(f, "RECTA")) b.avanzar(p1);
   else if (!strcmp(f, "GIRO")) b.girar(p1);
   else if (!strcmp(f, "ESQUINA")) b.avanzar(p1).girar(90).avanzar(p1);

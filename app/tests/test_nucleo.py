@@ -183,3 +183,18 @@ def test_guardar_en_el_carro_con_simulador():
         assert any(l.startswith("GUARDADA FIG CUADRADO 10 H") for l in c.app.state.trazador.consola)
         assert c.post("/api/guardar", json={"tipo": "circulo", "parametros": [15]}).status_code == 422
         c.post("/api/desconectar", json={})
+
+
+@pytest.mark.parametrize("d,l", [(0, 0), (-18.7, 2.5)])
+def test_casa(d, l):
+    from trazador.figuras import plan
+    f = director.desde_texto("casa 15")
+    assert f.orden_serie() == "FIG CASA 15 H" and len(f.tramos) == 11
+    lados = [p.punta for p in plan(f, d, l) if p.abajo]
+    assert len(lados) == 6
+    for a, b in zip(lados, lados[1:]):
+        assert math.dist(a[-1], b[0]) < 1e-6          # trazo continuo
+    x0, y0 = lados[0][0]
+    vertice = lados[4][-1]                             # punta del techo
+    assert vertice == pytest.approx((x0 + 7.5, y0 + 15 * math.sqrt(3) / 2), abs=1e-6)
+    assert lados[5][-1] == pytest.approx((x0 + 15, y0), abs=1e-6)

@@ -13,6 +13,7 @@ const TIPOS = {
   circulo: { etiqueta: 'Círculo', medidas: { radio: 15 } },
   poligono: { etiqueta: 'Polígono', medidas: { lados: 6, lado: 20 } },
   estrella: { etiqueta: 'Estrella', medidas: { lado: 25 } },
+  casa: { etiqueta: 'Casa', medidas: { lado: 15 } },
   recta: { etiqueta: 'Prueba: recta', medidas: { largo: 30 } },
   giro: { etiqueta: 'Prueba: giro', medidas: { grados: 90 } },
   esquina: { etiqueta: 'Prueba: esquina', medidas: { lado: 10 } },
