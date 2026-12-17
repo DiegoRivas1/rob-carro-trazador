@@ -20,7 +20,7 @@ const UNIDAD = { lados: '', grados: ' (°)' };
 
 let estado = { conectado: false };          // lo último que mandó el servidor
 let seg = null;                              // seguimiento de la figura en curso
-let rastro = [];                             // camino real del carro (cm)
+let rastro = [];                             // trazo real de la punta del plumón (cm); null = plumón arriba
 let motores = [];                            // [ms, refL, refR, vL, vR]
 let previa = null;                           // { figura, sim, inicio } para "Ver cómo la dibuja"
 let elegida = null;                          // figura del panel (vista previa del servidor)
@@ -94,13 +94,12 @@ function recibir(m) {
     const [ms, x, y, th, refL, refR, vL, vR] = m.m;
     motores.push([ms, refL, refR, vL, vR]);
     if (motores.length > 300) motores.shift();
-    if (seg) {
-      seg.pose = [x, y, th];
-      const u = rastro[rastro.length - 1];
-      if (!u || Math.hypot(u[0] - x, u[1] - y) > 0.05) rastro.push([x, y]);
-    }
+    if (seg) seg.pose = [x, y, th];
   } else if (m.tipo === 'progreso' && seg) {
     Object.assign(seg, m);
+    const u = rastro.length ? rastro[rastro.length - 1] : null;
+    if (m.punta && (!u || Math.hypot(u[0] - m.punta[0], u[1] - m.punta[1]) > 0.05)) rastro.push(m.punta);
+    else if (!m.punta && u) rastro.push(null);
     if (seg.tramo !== null) previa = null;
   }
   pintarEstado();
@@ -257,7 +256,7 @@ function limites(fig, extra) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const ver = ([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
   fig?.tramos.forEach((t) => t.puntos.forEach(ver));
-  extra.forEach(ver);
+  extra.forEach((p) => p && ver(p));
   if (!isFinite(x0)) return null;
   return { x0, y0, x1, y1 };
 }
@@ -325,10 +324,19 @@ function dibujar(ahora) {
     ctx.globalAlpha = 1;
   }
 
+  // null en la lista corta la línea (plumón arriba)
   const linea = (puntos, estilo, grosor, rayas = []) => {
     if (puntos.length < 2) return;
     ctx.strokeStyle = estilo; ctx.lineWidth = grosor; ctx.setLineDash(rayas); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath(); puntos.map(P).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath();
+    let nuevo = true;
+    for (const p of puntos) {
+      if (!p) { nuevo = true; continue; }
+      const [x, y] = P(p);
+      if (nuevo) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      nuevo = false;
+    }
+    ctx.stroke(); ctx.setLineDash([]);
   };
 
   // figura esperada
@@ -343,20 +351,26 @@ function dibujar(ahora) {
     linea(rastro, color('--primario-2'), 1.5);
   } else if (previa) {
     const s = previa.sim, pts = [];
-    for (let i = 0; i <= simIdx; i++) pts.push([s.x[i], s.y[i]]);
+    for (let i = 0; i <= simIdx; i++) pts.push(s.abajo[i] ? [s.px[i], s.py[i]] : null);
     linea(pts, tinta, 5);
   }
 
   // el carro
   const pose = seg?.pose || simPose;
+  const dPluma = fig?.d_pluma || 0;
+  const abajo = seg ? Boolean(seg.punta) : (previa ? Boolean(previa.sim.abajo[simIdx]) : false);
   if (pose) {
     const [px, py] = P(pose), th = -pose[2];
     ctx.save(); ctx.translate(px, py); ctx.rotate(th);
     ctx.fillStyle = color('--primario'); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, 9); ctx.lineTo(-5, 0); ctx.lineTo(-9, -9); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = tinta; ctx.beginPath(); ctx.arc(px, py, 3, 0, 7); ctx.fill();
-    $('pose').textContent = `x ${pose[0].toFixed(1)} cm   y ${pose[1].toFixed(1)} cm   θ ${(pose[2] * 180 / Math.PI).toFixed(0)}°`;
+    // punta del plumón, d cm por delante del eje
+    const [qx, qy] = P([pose[0] + dPluma * Math.cos(pose[2]), pose[1] + dPluma * Math.sin(pose[2])]);
+    if (dPluma) { ctx.strokeStyle = color('--texto-suave'); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(qx, qy); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(qx, qy, 4.5, 0, 7);
+    if (abajo) { ctx.fillStyle = tinta; ctx.fill(); } else { ctx.strokeStyle = tinta; ctx.lineWidth = 1.5; ctx.stroke(); }
+    $('pose').textContent = `x ${pose[0].toFixed(1)} cm   y ${pose[1].toFixed(1)} cm   θ ${(pose[2] * 180 / Math.PI).toFixed(0)}°   plumón ${abajo ? 'abajo' : 'arriba'}`;
   } else $('pose').textContent = '';
 
   // escala

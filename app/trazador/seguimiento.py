@@ -3,18 +3,21 @@ from __future__ import annotations
 
 import math
 
-from .figuras import ARCO, AVANCE, GIRO, Figura
+from .figuras import ARCO, AVANCE, GIRO, Figura, plan
 from .protocolo import Evento, Muestra
 
 MAX_RASTRO = 6000
 
 
 class Seguimiento:
-    def __init__(self, figura: Figura):
+    def __init__(self, figura: Figura, d_pluma: float = 0.0):
         self.figura = figura
-        self.tramo: int | None = None          # índice (0..n-1) del tramo en curso
-        self.progreso = [0.0] * len(figura.tramos)
-        self.rastro: list[tuple[float, float]] = []
+        self.d = d_pluma
+        self.pasos = plan(figura, d_pluma)     # lo que hace el carro, como calcularPaso() del firmware
+        self.tramo: int | None = None          # índice (0..n-1) del paso en curso
+        self.progreso = [0.0] * len(self.pasos)
+        self.rastro: list[tuple[float, float] | None] = []   # punta del plumón; None = plumón arriba
+        self.punta: tuple[float, float] | None = None
         self.pose: tuple[float, float, float] | None = None
         self.terminado = False
         self.motivo: str | None = None          # por qué se detuvo, si no terminó bien
@@ -38,7 +41,7 @@ class Seguimiento:
             return True
         if dato.tipo == "fin":
             self.progreso = [1.0] * len(self.progreso)
-            self.terminado, self.tramo = True, None
+            self.terminado, self.tramo, self.punta = True, None, None
             return True
         if dato.tipo == "parada":
             self.motivo = dato.texto
@@ -49,12 +52,20 @@ class Seguimiento:
         a = self._anterior
         self._anterior = m
         self.pose = (m.x, m.y, m.theta)
-        if not self.rastro or math.dist(self.rastro[-1], (m.x, m.y)) > 0.05:
-            self.rastro.append((m.x, m.y))
-            del self.rastro[:-MAX_RASTRO]
+        abajo = self.tramo is not None and self.pasos[self.tramo].abajo and not self.terminado
+        if abajo:
+            self.punta = (m.x + self.d * math.cos(m.theta), m.y + self.d * math.sin(m.theta))
+            u = self.rastro[-1] if self.rastro else None
+            if u is None or math.dist(u, self.punta) > 0.05:
+                self.rastro.append(self.punta)
+        else:
+            self.punta = None
+            if self.rastro and self.rastro[-1] is not None:
+                self.rastro.append(None)
+        del self.rastro[:-MAX_RASTRO]
         if a is None or self.tramo is None or self.progreso[self.tramo] >= 1.0:
             return True
-        t = self.figura.tramos[self.tramo]
+        t = self.pasos[self.tramo].tramo
         if t.tipo == AVANCE:
             self._acumulado += math.hypot(m.x - a.x, m.y - a.y)
             total = abs(t.a)
@@ -69,7 +80,7 @@ class Seguimiento:
     @property
     def lados(self) -> tuple[int, int]:
         """(lados pintados, lados totales) contando solo tramos que dibujan."""
-        dibujan = [i for i, t in enumerate(self.figura.tramos) if t.tipo in (AVANCE, ARCO)]
+        dibujan = [i for i, p in enumerate(self.pasos) if p.abajo]
         return sum(self.progreso[i] >= 1.0 for i in dibujan), len(dibujan)
 
     def estado(self, con_rastro: bool = False) -> dict:
@@ -81,6 +92,7 @@ class Seguimiento:
             "lados": [hechos, total],
             "terminado": self.terminado,
             "motivo": self.motivo,
+            "punta": self.punta,
         }
         if con_rastro:
             d["rastro"] = self.rastro

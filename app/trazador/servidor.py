@@ -16,7 +16,7 @@ from .cinematica import ParametrosCarro, simular
 from .figuras import DirectorFiguras, Figura
 from .protocolo import Evento, Muestra, leer_linea
 from .seguimiento import Seguimiento
-from .serie import DEMO, PuertoDemo, PuertoSerie, listar_puertos
+from .serie import DEMO, SIMULADOR, PuertoDemo, PuertoSerie, PuertoSimulado, listar_puertos
 
 WEB = Path(__file__).parent / "web"
 REGISTROS = Path.cwd() / "registros"   # un .txt por conexión, mismo formato que datos/
@@ -38,12 +38,14 @@ class PedidoTexto(BaseModel):
 
 
 class Aplicacion:
-    def __init__(self, log_demo: Path | None = None, velocidad_demo: float = 1.0):
+    def __init__(self, log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_simulador: float | None = None):
         self.log_demo, self.velocidad_demo = log_demo, velocidad_demo
+        self.pluma_simulador = pluma_simulador
         self.director = DirectorFiguras()
         self.enlace: PuertoSerie | PuertoDemo | None = None
         self.firmware: str | None = None
         self.b = ParametrosCarro().b
+        self.d = 0.0      # cm del eje a la punta del plumón; lo dice el carro al conectar
         self.seguimiento: Seguimiento | None = None
         self.consola: deque[str] = deque(maxlen=300)
         self.motores: deque[list[float]] = deque(maxlen=300)
@@ -71,7 +73,8 @@ class Aplicacion:
                 "puerto": self.enlace.nombre if self.enlace else None,
                 "firmware": self.firmware,
                 "b": self.b,
-                "figura": seg.figura.como_dict() if seg else None,
+                "d": self.d,
+                "figura": seg.figura.como_dict(seg.d) if seg else None,
                 "seguimiento": seg.estado(con_rastro=True) if seg else None,
                 "consola": list(self.consola)[-80:],
                 "motores": list(self.motores),
@@ -95,6 +98,8 @@ class Aplicacion:
                     self.emitir(self.estado())
                 elif dato.tipo == "separacion":
                     self.b = dato.valor
+                elif dato.tipo == "pluma":
+                    self.d = dato.valor
                 elif dato.tipo == "tramo" and self.seguimiento is None:
                     # alguien mandó la figura desde la consola: con el firmware original solo hay un cuadrado
                     self.seguimiento = Seguimiento(self.director.construir("cuadrado", 30))
@@ -109,6 +114,7 @@ class Aplicacion:
     def al_cerrar(self, motivo: str) -> None:
         with self._lock:
             self.enlace, self.firmware, self.seguimiento = None, None, None
+            self.d = 0.0
             if self.registro:
                 self.registro.close()
                 self.registro = None
@@ -121,7 +127,11 @@ class Aplicacion:
         with self._lock:
             if self.enlace:
                 self.enlace.cerrar("Cambio de puerto")
-            if puerto == DEMO:
+            if puerto == SIMULADOR:
+                if self.pluma_simulador is None:
+                    raise HTTPException(400, "Inicia la app con --simulador para usar el carro simulado.")
+                self.enlace = PuertoSimulado(self.al_recibir, self.al_cerrar, self.pluma_simulador, self.velocidad_demo)
+            elif puerto == DEMO:
                 if not self.log_demo:
                     raise HTTPException(400, "Inicia la app con --demo para usar la repetición.")
                 self.enlace = PuertoDemo(self.log_demo, self.al_recibir, self.al_cerrar, self.velocidad_demo)
@@ -158,7 +168,10 @@ class Aplicacion:
                 orden = "T"
             else:
                 orden = f.orden_serie() + "\n"
-            self.seguimiento = Seguimiento(f)
+            try:
+                self.seguimiento = Seguimiento(f, self.d)
+            except ValueError as e:
+                raise HTTPException(422, str(e))
             self.motores.clear()
             if self.registro:
                 self.registro.write(f"# {f.orden_serie()}\n")
@@ -166,9 +179,9 @@ class Aplicacion:
         self.emitir(self.estado())
 
 
-def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0) -> FastAPI:
+def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_simulador: float | None = None) -> FastAPI:
     api = FastAPI(title="Carro trazador")
-    app = Aplicacion(log_demo, velocidad_demo)
+    app = Aplicacion(log_demo, velocidad_demo, pluma_simulador)
     api.state.trazador = app
 
     @api.on_event("startup")
@@ -181,7 +194,7 @@ def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0) -> Fast
 
     @api.get("/api/puertos")
     def puertos():
-        return listar_puertos(app.log_demo is not None)
+        return listar_puertos(app.log_demo is not None, app.pluma_simulador is not None)
 
     @api.post("/api/conectar")
     def conectar(p: PedidoPuerto):
@@ -197,7 +210,10 @@ def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0) -> Fast
     @api.post("/api/vista-previa")
     def vista_previa(p: PedidoFigura):
         f = app.figura(p)
-        return {"figura": f.como_dict(), "simulacion": simular(f, ParametrosCarro(b=app.b))}
+        try:
+            return {"figura": f.como_dict(app.d), "simulacion": simular(f, ParametrosCarro(b=app.b), d_pluma=app.d)}
+        except ValueError as e:
+            raise HTTPException(422, str(e))
 
     @api.post("/api/dibujar")
     def dibujar(p: PedidoFigura):

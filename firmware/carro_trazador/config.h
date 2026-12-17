@@ -40,9 +40,15 @@ const unsigned long PAUSA_TRAMO = 650;   // ms entre tramos
 const unsigned long T_FRENO = 250;       // ms con freno antes de apagar salidas
 const unsigned long T_SERVO = 700;       // ms para que la pluma termine de moverse
 const unsigned long T_ENLACE = 850;      // ms sin '.' desde la PC => se detiene
-const unsigned long T_FIGURA_MAX = 180000UL;
+const unsigned long T_FIGURA_MAX = 400000UL;
 
 const byte ANGULO_ARRIBA = 30, ANGULO_ABAJO = 20;
+
+// Distancia (cm) del centro entre las dos ruedas a la punta del plumón, hacia adelante.
+// MEDIR con regla: 15 es lo que se estima de la foto del 17/12. Con 0 el carro dibuja sin compensar.
+// Con el plumón adelantado, en cada esquina el carro levanta el plumón, avanza D_PLUMA, gira,
+// retrocede D_PLUMA y lo vuelve a bajar: así la punta queda justo en la esquina.
+const float D_PLUMA = 15.0f;
 
 // Del suelo (Robot.ino): con referencias de ~2 cm/s las ruedas se paraban.
 const float CORRECCION_DESFASE = 2.5f;   // frena la rueda adelantada en avances y giros

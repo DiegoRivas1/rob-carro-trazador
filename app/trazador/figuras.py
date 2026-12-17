@@ -30,7 +30,7 @@ class Tramo:
     def nombre(self) -> str:
         """El texto que imprime el firmware en 'TRAMO k ...'."""
         if self.tipo == AVANCE:
-            return "avance"
+            return "retroceso" if self.a < 0 else "avance"
         giro = self.a if self.tipo == GIRO else self.b
         return f"{self.tipo} {'derecha' if giro < 0 else 'izquierda'}"
 
@@ -111,17 +111,21 @@ class Figura:
             pose = fin
         return salida
 
-    def como_dict(self) -> dict:
+    def como_dict(self, d_pluma: float = 0.0) -> dict:
+        """Para la página: los pasos del carro, con los puntos por donde pasa la punta del plumón."""
+        pasos = plan(self, d_pluma)
         return {
             "tipo": self.tipo,
             "nombre": self.nombre,
             "parametros": list(self.parametros),
             "horario": self.horario,
             "orden": self.orden_serie(),
+            "d_pluma": d_pluma,
             "tramos": [
-                {"indice": g.indice, "tipo": g.tramo.tipo, "nombre": g.tramo.nombre,
-                 "dibuja": g.tramo.dibuja, "puntos": [list(p) for p in g.puntos]}
-                for g in self.geometria()
+                {"indice": i, "tipo": p.tramo.tipo,
+                 "nombre": p.tramo.nombre + ("" if p.abajo else " (plumón arriba)"),
+                 "dibuja": p.abajo, "puntos": [[round(x, 3), round(y, 3)] for x, y in p.punta]}
+                for i, p in enumerate(pasos)
             ],
         }
 
@@ -247,3 +251,49 @@ def _limpiar(texto: str) -> str:
 
 def _normal(a: float) -> float:
     return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+# ---- Plumón adelantado ---------------------------------------------------------------
+@dataclass
+class Paso:
+    """Lo que hace el centro entre las ruedas (igual que calcularPaso() del firmware)."""
+    tramo: Tramo
+    abajo: bool                     # plumón abajo
+    dibujo: int                     # tramo de la figura al que pertenece
+    punta: list[tuple[float, float]] = field(default_factory=list)  # recorrido de la punta (cm)
+
+
+def plan(figura: Figura, d: float = 0.0) -> list[Paso]:
+    """Pasos del carro para que la punta, d cm por delante del eje, dibuje la figura.
+
+    Avance: igual. Giro: avanzar d, girar, retroceder d, con el plumón arriba, así la punta
+    vuelve a la esquina. Arco de radio R: el eje va por √(R² − d²) y la punta queda sobre R.
+    """
+    pasos: list[Paso] = []
+    for i, t in enumerate(figura.tramos):
+        if t.tipo == AVANCE:
+            pasos.append(Paso(t, True, i))
+        elif t.tipo == ARCO:
+            if t.a <= d:
+                raise ValueError(f"El radio ({t.a:g} cm) tiene que ser mayor que la distancia al plumón ({d:g} cm).")
+            pasos.append(Paso(Tramo(ARCO, math.sqrt(t.a ** 2 - d ** 2), t.b), True, i))
+        elif d > 0:
+            pasos += [Paso(Tramo(AVANCE, d), False, i), Paso(t, False, i), Paso(Tramo(AVANCE, -d), False, i)]
+        else:
+            pasos.append(Paso(t, False, i))
+    # punta del plumón a lo largo de cada paso
+    eje = Figura(figura.tipo, figura.parametros, figura.horario, [p.tramo for p in pasos])
+    for p, g in zip(pasos, eje.geometria()):
+        hs = _rumbos(g)
+        p.punta = [(x + d * math.cos(h), y + d * math.sin(h)) for (x, y), h in zip(g.puntos, hs)]
+    return pasos
+
+
+def _rumbos(g: TramoGeometria) -> list[float]:
+    """Rumbo del carro en cada punto de la geometría de un tramo."""
+    n = len(g.puntos)
+    if g.tramo.tipo == ARCO:
+        return [g.inicio.h + g.tramo.b * k / (n - 1) for k in range(n)]
+    if g.tramo.tipo == GIRO:
+        return [g.fin.h] * n
+    return [g.inicio.h] * n

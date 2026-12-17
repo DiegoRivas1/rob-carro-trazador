@@ -75,6 +75,22 @@ Todos los valores de `config.h` salen de nuestro `carro.c` anterior (`Robot.ino`
 pines, signos de los encoders, `C`, `N`, `B`, `kp = 6`, `ki = 12`, `kd = 0`, el impulso para arrancar los giros,
 la corrección de la rueda adelantada y el corte anticipado. Si recalibran algo, se cambia solo ahí.
 
+## El plumón va adelante: `D_PLUMA`
+
+El carro calcula todo sobre el centro entre las dos ruedas, pero la punta del plumón está más adelante.
+Sin compensar, en cada giro en el sitio la punta barre un cuarto de círculo y el cuadrado sale como una flor
+(prueba del 17/12). Por eso, en `config.h`:
+
+1. **Mide con regla** la distancia, hacia adelante, del centro entre las dos ruedas a la punta del plumón,
+   y ponla en `D_PLUMA` (viene en 15 cm, estimado de la foto). Si el plumón no está centrado de lado, céntralo.
+2. Con eso el firmware hace en cada esquina: **levanta el plumón, avanza `D_PLUMA`, gira, retrocede `D_PLUMA`
+   y lo vuelve a bajar**. La punta queda justo en la esquina y el lado siguiente empieza ahí.
+3. En los círculos el centro de las ruedas va por un radio menor, √(R² − D_PLUMA²), y la punta queda sobre R.
+   Por eso el radio tiene que ser mayor que `D_PLUMA` (con 15 cm, círculos de 16 cm o más).
+
+La página lee `D_PLUMA` del carro al conectar (`Pluma (cm) = …`), dibuja la punta (el punto, unido al carro por
+una línea fina) y pinta el **trazo del plumón**, que se corta cuando el plumón está arriba.
+
 ## Calibrar los giros (antes de dibujar)
 
 El firmware no mide el ángulo directamente: lo calcula con los encoders, `ángulo = (dR − dL) / B`, y corta un poco antes
@@ -138,6 +154,14 @@ python -m trazador --demo ../datos/cuadrado_horario_01.txt --velocidad-demo 4
 ```
 
 Aparece el puerto "demo"; conéctate y pulsa Dibujar.
+
+Para probar cualquier figura con el firmware nuevo y el plumón adelantado, sin mover el carro:
+
+```bash
+python -m trazador --simulador 15 --velocidad-demo 4      # 15 = D_PLUMA en cm
+```
+
+Aparece el puerto "simulador": responde como `carro_trazador v1` con un carro ideal.
 
 ### Uso
 

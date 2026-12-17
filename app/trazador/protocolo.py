@@ -55,6 +55,11 @@ def leer_linea(linea: str) -> Muestra | Evento | None:
         return Evento("firmware", linea, "v1")
     if linea.startswith("CUADRADO30") or linea.startswith("carro.c"):
         return Evento("firmware", linea, "original")
+    if linea.startswith("Pluma (cm)"):
+        try:
+            return Evento("pluma", linea, float(linea.split("=")[1]))
+        except (IndexError, ValueError):
+            return Evento("texto", linea)
     if linea.startswith("Separacion"):
         try:
             return Evento("separacion", linea, float(linea.split("=")[1]))

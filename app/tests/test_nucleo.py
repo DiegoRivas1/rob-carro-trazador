@@ -90,3 +90,49 @@ def test_pruebas_sueltas():
     giro = director.desde_texto("giro 90")
     assert [t.nombre for t in giro.tramos] == ["giro derecha"] and giro.orden_serie() == "FIG GIRO 90 H"
     assert director.desde_texto("recta 30").orden_serie() == "FIG RECTA 30 H"
+
+
+def test_plan_con_plumon_adelantado_cierra_las_esquinas():
+    from trazador.figuras import plan
+    pasos = plan(director.desde_texto("cuadrado 20"), 15)
+    assert len(pasos) == 16 and sum(p.abajo for p in pasos) == 4
+    lados = [p.punta for p in pasos if p.abajo]
+    esquinas = [(15, 0), (35, 0), (35, -20), (15, -20), (15, 0)]
+    for k, lado in enumerate(lados):
+        assert lado[0] == pytest.approx(esquinas[k], abs=1e-9) and lado[-1] == pytest.approx(esquinas[k + 1], abs=1e-9)
+    assert [p.tramo.nombre for p in pasos[1:4]] == ["avance", "giro derecha", "retroceso"]
+
+
+def test_circulo_con_plumon_adelantado():
+    from trazador.figuras import plan
+    p = plan(director.desde_texto("circulo 20"), 15)[0]
+    assert p.tramo.a == pytest.approx(math.sqrt(20 ** 2 - 15 ** 2))
+    xs, ys = zip(*p.punta[:-1])
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    radios = [math.hypot(x - cx, y - cy) for x, y in p.punta]
+    assert max(radios) - min(radios) < 0.05 and radios[0] == pytest.approx(20, abs=0.05)
+    with pytest.raises(ValueError):
+        plan(director.desde_texto("circulo 10"), 15)
+
+
+def test_seguimiento_con_simulador():
+    import threading
+    from trazador.serie import PuertoSimulado
+    seg = Seguimiento(director.desde_texto("triangulo 20"), 15)
+    fin = threading.Event()
+
+    def recibir(l):
+        d = leer_linea(l)
+        if d is not None:
+            seg.procesar(d)
+            if l == "FIGURA FIN":
+                fin.set()
+
+    sim = PuertoSimulado(recibir, lambda m: None, d_pluma=15, velocidad=1000)
+    sim.escribir("FIG TRIANGULO 20 H\n")
+    assert fin.wait(10)
+    assert seg.terminado and seg.lados == (3, 3)
+    trazos = [p for p in seg.rastro if p is not None]
+    assert None in seg.rastro and len(trazos) > 20
+    # la punta empieza y termina en (15, 0): el triángulo cierra
+    assert math.dist(trazos[0], (15, 0)) < 0.6 and math.dist(trazos[-1], (15, 0)) < 1.0

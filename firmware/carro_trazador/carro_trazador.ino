@@ -6,7 +6,7 @@
 //
 // Órdenes por el puerto serie (115200, una por línea):
 //   FIG CUADRADO 30 H     dibuja (también TRIANGULO, RECTANGULO a b, CIRCULO r, POLIGONO n lado, ESTRELLA)
-//   FIG GIRO 90 H         prueba suelta: solo gira 90° (para calibrar B)
+//   FIG GIRO 90 H         prueba suelta: solo gira 90° (para calibrar B); con D_PLUMA > 0 la punta gira en su sitio
 //   FIG RECTA 30          prueba suelta: solo avanza 30 cm (para calibrar los cm por pulso)
 //   .                     latido de la PC; sin latido por 850 ms el carro se detiene
 //   !                     parada inmediata
@@ -23,8 +23,14 @@ volatile long ticks[2];
 Servo servo;
 
 Figura figura;
-uint8_t tramo;            // índice del tramo en curso
-enum Estado : uint8_t { REPOSO, BAJANDO_PLUMA, MOVIENDO, FRENANDO, PAUSA };
+uint8_t tramo;            // tramo de la figura (lo que dibuja la punta del plumón)
+uint8_t sub, nPaso;       // sub-paso dentro del tramo y número de paso del carro
+// Un paso es lo que hace el centro entre las ruedas: un tramo de la figura, o una maniobra
+// con el plumón arriba para dejar la punta en la esquina (ver D_PLUMA en config.h).
+struct Paso { Tramo t; bool abajo; };
+Paso paso;
+bool plumaAbajo;
+enum Estado : uint8_t { REPOSO, MOVIENDO_PLUMA, MOVIENDO, FRENANDO, PAUSA };
 Estado estado = REPOSO;
 
 long base[2], previo[2];
@@ -54,33 +60,64 @@ void frenar() {
 void parar() {
   for (byte i = 0; i < 2; i++) { ref[i] = integral[i] = 0; analogWrite(pwm[i], 0); digitalWrite(in1[i], LOW); digitalWrite(in2[i], LOW); }
 }
-void pluma(byte angulo) { servo.write(angulo); }
+void pluma(bool abajo) {
+  plumaAbajo = abajo;
+  servo.write(abajo ? ANGULO_ABAJO : ANGULO_ARRIBA);
+  Serial.println(abajo ? F("PLUMA ABAJO") : F("PLUMA ARRIBA"));
+}
 
 void terminar(const __FlashStringHelper* motivo) {
-  parar(); pluma(ANGULO_ARRIBA); estado = REPOSO;
+  parar(); if (plumaAbajo) pluma(false); estado = REPOSO;
   Serial.println(motivo);
 }
 
 // ---- Tramos ------------------------------------------------------------------
 const char* nombreTramo(const Tramo& t) {
-  if (t.tipo == AVANCE) return "avance";
+  if (t.tipo == AVANCE) return t.a < 0 ? "retroceso" : "avance";
   float giro = t.tipo == GIRO ? t.a : t.b;
   if (t.tipo == GIRO) return giro < 0 ? "giro derecha" : "giro izquierda";
   return giro < 0 ? "arco derecha" : "arco izquierda";
 }
+
+// ---- Compensación del plumón adelantado --------------------------------------
+uint8_t subpasos(const Tramo& f) { return (f.tipo == GIRO && D_PLUMA > 0) ? 3 : 1; }
+
+// Paso del carro para (tramo, sub). Avance: igual, plumón abajo. Arco de radio R: el centro de las
+// ruedas va por un radio √(R² − d²) y la punta, d por delante, queda sobre el radio R. Giro:
+// avanzar d, girar, retroceder d, con el plumón arriba.
+Paso calcularPaso() {
+  const Tramo& f = figura.tramos[tramo];
+  if (f.tipo == AVANCE) return {f, true};
+  if (f.tipo == ARCO) return {{ARCO, sqrt(f.a * f.a - D_PLUMA * D_PLUMA), f.b}, true};
+  if (subpasos(f) == 1) return {f, false};
+  if (sub == 0) return {{AVANCE, D_PLUMA, 0}, false};
+  if (sub == 1) return {f, false};
+  return {{AVANCE, -D_PLUMA, 0}, false};
+}
+uint8_t totalPasos() { uint8_t s = 0; for (uint8_t i = 0; i < figura.n; i++) s += subpasos(figura.tramos[i]); return s; }
+
+void comenzarTramo(const long n[2], unsigned long t);
+// Prepara el paso siguiente: primero mueve el plumón si hace falta, luego arranca.
+void prepararPaso(const long n[2], unsigned long t) {
+  if (tramo >= figura.n) { terminar(F("FIGURA FIN")); return; }
+  paso = calcularPaso();
+  if (paso.abajo != plumaAbajo) { pluma(paso.abajo); marca = t; estado = MOVIENDO_PLUMA; }
+  else comenzarTramo(n, t);
+}
+void avanzarPaso() { nPaso++; if (++sub >= subpasos(figura.tramos[tramo])) { sub = 0; tramo++; } }
 
 void comenzarTramo(const long n[2], unsigned long t) {
   base[0] = n[0]; base[1] = n[1];
   for (byte i = 0; i < 2; i++) { integral[i] = 0; anterior[i] = 0; ultimoPulso[i] = t; }
   vObjetivo = V_INICIO; inicioTramo = t; recorrido[0] = recorrido[1] = 0;
   estado = MOVIENDO;
-  Serial.print(F("TRAMO ")); Serial.print(tramo + 1); Serial.print(' ');
-  Serial.println(nombreTramo(figura.tramos[tramo]));
+  Serial.print(F("TRAMO ")); Serial.print(nPaso + 1); Serial.print(' ');
+  Serial.println(nombreTramo(paso.t));
 }
 
 // Calcula las referencias de rueda del tramo y avisa si ya llegó.
 bool referencias(const long n[2], float dt) {
-  const Tramo& t = figura.tramos[tramo];
+  const Tramo& t = paso.t;
   float dL = (n[0] - base[0]) * CM_POR_PULSO[0];
   float dR = (n[1] - base[1]) * CM_POR_PULSO[1];
   recorrido[0] = dL; recorrido[1] = dR;
@@ -123,7 +160,7 @@ void control(float dt, unsigned long t) {
     float u = FF * ref[i] + kp * error + integral[i] + kd * (error - anterior[i]) / dt;
     anterior[i] = error;
     // Impulso breve para vencer la fricción al girar (de Robot.ino).
-    if (figura.tramos[tramo].tipo == GIRO && t - inicioTramo < T_IMPULSO && fabs(recorrido[i]) < AVANCE_IMPULSO) {
+    if (paso.t.tipo == GIRO && t - inicioTramo < T_IMPULSO && fabs(recorrido[i]) < AVANCE_IMPULSO) {
       float impulso = (ref[i] < 0 ? IMPULSO_ATRAS : IMPULSO_ADELANTE) + IMPULSO_RAMPA * (t - inicioTramo);
       u = signo(ref[i]) * max(fabs(u), impulso);
     }
@@ -138,14 +175,19 @@ void ordenLinea(unsigned long t) {
   if (estado != REPOSO) { largo = 0; return; }
   if (!strncmp(linea, "FIG ", 4)) {
     if (!Director::desdeOrden(linea + 4, figura)) { Serial.println(F("ERROR figura")); largo = 0; return; }
-    Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(figura.n);
-    tramo = 0; x = y = h = 0;
+    for (uint8_t i = 0; i < figura.n; i++)
+      if (figura.tramos[i].tipo == ARCO && figura.tramos[i].a <= D_PLUMA) {
+        Serial.println(F("ERROR el radio debe ser mayor que la distancia al plumon")); largo = 0; return;
+      }
+    Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(totalPasos());
+    tramo = sub = nPaso = 0; x = y = h = 0;
     contacto = inicioFigura = marca = t;
-    pluma(ANGULO_ABAJO);
-    estado = BAJANDO_PLUMA;
+    long n[2];
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { n[0] = ticks[0]; n[1] = ticks[1]; }
+    prepararPaso(n, t);
   } else if (largo == 1) {
     char c = linea[0];
-    if (c == 'U' || c == 'L') pluma(c == 'U' ? ANGULO_ARRIBA : ANGULO_ABAJO);
+    if (c == 'U' || c == 'L') pluma(c == 'L');
     else if (c == 'Z') { ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { ticks[0] = ticks[1] = 0; } previo[0] = previo[1] = 0; x = y = h = 0; }
     else if (c == '?') Serial.println(F("LISTO carro_trazador v1"));
   }
@@ -174,9 +216,10 @@ void setup() {
   }
   attachInterrupt(digitalPinToInterrupt(encA[0]), izquierda, RISING);
   attachInterrupt(digitalPinToInterrupt(encA[1]), derecha, RISING);
-  servo.attach(PIN_SERVO); pluma(ANGULO_ARRIBA);
+  servo.attach(PIN_SERVO); pluma(false);
   Serial.println(F("carro_trazador v1 | FIG CUADRADO TRIANGULO RECTANGULO CIRCULO POLIGONO ESTRELLA RECTA GIRO"));
   Serial.print(F("Separacion (cm) = ")); Serial.println(B);
+  Serial.print(F("Pluma (cm) = ")); Serial.println(D_PLUMA);
   Serial.println(F("ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"));
   tiempo = millis();
   wdt_enable(WDTO_500MS);
@@ -206,7 +249,7 @@ void loop() {
   else if (activa && t - inicioFigura > T_FIGURA_MAX) terminar(F("STOP tiempo total"));
 
   switch (estado) {
-    case BAJANDO_PLUMA:
+    case MOVIENDO_PLUMA:
       if (t - marca >= T_SERVO) comenzarTramo(n, t);
       break;
     case MOVIENDO:
@@ -219,8 +262,8 @@ void loop() {
     case PAUSA:
       if (t - marca < PAUSA_TRAMO) break;
       if (fabs(vel[0]) > 0.1f || fabs(vel[1]) > 0.1f) { terminar(F("STOP movimiento en pausa")); break; }
-      if (++tramo >= figura.n) { terminar(F("FIGURA FIN")); break; }
-      comenzarTramo(n, t);
+      avanzarPaso();
+      prepararPaso(n, t);
       break;
     default: break;
   }

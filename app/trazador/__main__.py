@@ -13,14 +13,15 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Página del carro trazador")
     p.add_argument("--puerto-web", type=int, default=8000)
     p.add_argument("--demo", type=Path, help="log para probar sin carro (agrega el puerto 'demo')")
-    p.add_argument("--velocidad-demo", type=float, default=1.0, help="2 = repetir el log al doble")
+    p.add_argument("--simulador", type=float, metavar="D_PLUMA", help="agrega un carro simulado con el plumón a D_PLUMA cm del eje")
+    p.add_argument("--velocidad-demo", type=float, default=1.0, help="2 = repetir el log o simular al doble")
     p.add_argument("--sin-navegador", action="store_true")
     a = p.parse_args()
     url = f"http://127.0.0.1:{a.puerto_web}"
     if not a.sin_navegador:
         threading.Timer(1.2, webbrowser.open, args=(url,)).start()
     print(f"Carro trazador en {url}")
-    uvicorn.run(crear_app(a.demo, a.velocidad_demo), host="127.0.0.1", port=a.puerto_web, log_level="warning")
+    uvicorn.run(crear_app(a.demo, a.velocidad_demo, a.simulador), host="127.0.0.1", port=a.puerto_web, log_level="warning")
 
 
 if __name__ == "__main__":
