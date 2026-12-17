@@ -46,8 +46,10 @@ void motor(byte i, int u) {
   digitalWrite(in1[i], u > 0); digitalWrite(in2[i], u < 0);
   analogWrite(pwm[i], abs(u));
 }
-void frenar() {  // freno activo: IN1 = IN2 = HIGH
-  for (byte i = 0; i < 2; i++) { ref[i] = integral[i] = 0; digitalWrite(in1[i], HIGH); digitalWrite(in2[i], HIGH); analogWrite(pwm[i], 255); }
+// Freno como en Robot.ino: ambos IN en LOW y EN alto. Con IN1 = IN2 = HIGH la rueda izquierda
+// salía disparada hacia adelante a ~22 cm/s al terminar los giros horarios (registro 20261217-134555).
+void frenar() {
+  for (byte i = 0; i < 2; i++) { ref[i] = integral[i] = 0; digitalWrite(in1[i], LOW); digitalWrite(in2[i], LOW); analogWrite(pwm[i], 255); }
 }
 void parar() {
   for (byte i = 0; i < 2; i++) { ref[i] = integral[i] = 0; analogWrite(pwm[i], 0); digitalWrite(in1[i], LOW); digitalWrite(in2[i], LOW); }
