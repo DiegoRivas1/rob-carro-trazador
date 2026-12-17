@@ -58,7 +58,9 @@ const float L_PLUMA = 5.0f;    // medido el 17/12: 5 cm; a la izquierda según l
 
 // Del suelo (Robot.ino): con referencias de ~2 cm/s las ruedas se paraban.
 const float CORRECCION_DESFASE = 2.5f;   // frena la rueda adelantada en avances y giros
-const unsigned long T_IMPULSO = 250;     // ms de ayuda al arrancar cada paso (giro, avance o retroceso)
+// Al arrancar cada paso, la rueda que todavía no se movió recibe un impulso que crece hasta PWM_MAX
+// (antes duraba solo 250 ms y la rueda izquierda no lograba arrancar hacia atrás, registro 20261217-143322).
+const unsigned long T_SIN_PULSOS = 1500; // ms sin pulsos con la rueda mandada a moverse => Fallo encoder
 const float AVANCE_IMPULSO = 0.08f;      // cm: la ayuda se corta al moverse esto
 const float IMPULSO_ATRAS = 92, IMPULSO_ADELANTE = 75, IMPULSO_RAMPA = 0.16f;  // PWM y PWM/ms
 const unsigned long PERIODO_CONTROL = 25;  // ms

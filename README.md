@@ -128,6 +128,7 @@ porque el carro sigue por inercia. Si las ruedas patinan o `B` no es exacto, el 
 | `U` / `L` | pluma arriba / abajo |
 | `Z` | reinicia la odometría |
 | `?` | responde `LISTO carro_trazador v1` |
+| `S45` | mueve el servo de la pluma a 45° (para encontrar `ANGULO_ARRIBA` y `ANGULO_ABAJO`) |
 
 El log tiene el mismo formato que el de `carro.c` (`ms,nL,nR,x,y,theta,…`, `TRAMO k avance`, `STOP meta`, `SALIDAS OFF`),
 por eso el log viejo del cuadrado sirve para probar la página sin el carro.
@@ -203,6 +204,7 @@ Temas ámbar, menta y violeta (los mismos de `chifas-plataforma`), en el selecto
 | `Fallo encoder o sentido` | Una rueda no da pulsos: revisa los cables del encoder o el signo en `config.h` |
 | `STOP movimiento en pausa` | El carro seguía moviéndose entre tramos: suelo inclinado o freno flojo |
 | `ERROR figura` | La orden no es válida, por ejemplo un polígono de más de 10 lados |
+| `Fallo encoder` al retroceder | El plumón no sube lo suficiente y frena el carro al ir hacia atrás: sube `ANGULO_ARRIBA` (prueba con `S`) |
 
 ## Pruebas
 

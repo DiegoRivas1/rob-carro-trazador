@@ -13,6 +13,7 @@
 //   U / L                 pluma arriba / abajo (en reposo)
 //   Z                     reinicia la odometría (en reposo)
 //   ?                     responde LISTO
+//   S45                   mueve el servo a 45° (para encontrar ANGULO_ARRIBA y ANGULO_ABAJO)
 #include <Servo.h>
 #include <avr/wdt.h>
 #include <util/atomic.h>
@@ -166,13 +167,13 @@ bool referencias(const long n[2], float dt) {
 void control(float dt, unsigned long t) {
   for (byte i = 0; i < 2; i++) {
     if (fabs(ref[i]) < 0.15) { motor(i, 0); integral[i] = 0; ultimoPulso[i] = t; continue; }
-    if (t - ultimoPulso[i] > 700 && fabs(ref[i]) > 0.6) { terminar(F("Fallo encoder o sentido")); return; }
+    if (t - ultimoPulso[i] > T_SIN_PULSOS && fabs(ref[i]) > 0.6) { terminar(F("Fallo encoder o sentido")); return; }
     float error = ref[i] - vel[i];
     integral[i] = limitar(integral[i] + ki * error * dt, INTEGRAL_MAX);
     float u = FF * ref[i] + kp * error + integral[i] + kd * (error - anterior[i]) / dt;
     anterior[i] = error;
     // Impulso breve para vencer la fricción al arrancar (de Robot.ino, ahora en todos los pasos).
-    if (t - inicioTramo < T_IMPULSO && fabs(recorrido[i]) < AVANCE_IMPULSO) {
+    if (fabs(recorrido[i]) < AVANCE_IMPULSO) {
       float impulso = (ref[i] < 0 ? IMPULSO_ATRAS : IMPULSO_ADELANTE) + IMPULSO_RAMPA * (t - inicioTramo);
       u = signo(ref[i]) * max(fabs(u), impulso);
     }
@@ -202,6 +203,9 @@ void ordenLinea(unsigned long t) {
     if (c == 'U' || c == 'L') pluma(c == 'L');
     else if (c == 'Z') { ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { ticks[0] = ticks[1] = 0; } previo[0] = previo[1] = 0; x = y = h = 0; }
     else if (c == '?') Serial.println(F("LISTO carro_trazador v1"));
+  } else if (linea[0] == 'S' && largo > 1) {   // S45: mover el servo a 45° para buscar el ángulo de la pluma
+    int a = atoi(linea + 1);
+    if (a >= 0 && a <= 180) { servo.write(a); Serial.print(F("SERVO ")); Serial.println(a); }
   }
   largo = 0;
 }
