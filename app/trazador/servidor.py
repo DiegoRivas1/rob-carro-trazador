@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -18,6 +19,7 @@ from .seguimiento import Seguimiento
 from .serie import DEMO, PuertoDemo, PuertoSerie, listar_puertos
 
 WEB = Path(__file__).parent / "web"
+REGISTROS = Path.cwd() / "registros"   # un .txt por conexión, mismo formato que datos/
 
 
 class PedidoFigura(BaseModel):
@@ -48,6 +50,7 @@ class Aplicacion:
         self.clientes: set[asyncio.Queue] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self._lock = threading.RLock()
+        self.registro = None   # archivo abierto donde se guarda todo lo que llega
 
     # ---- hacia la página -----------------------------------------------------------
     def emitir(self, mensaje: dict) -> None:
@@ -80,6 +83,9 @@ class Aplicacion:
         if dato is None:
             return
         with self._lock:
+            if self.registro:
+                self.registro.write(linea + "\n")
+                self.registro.flush()
             if not isinstance(dato, Muestra):
                 self.consola.append(linea)
                 self.emitir({"tipo": "linea", "texto": linea})
@@ -103,6 +109,9 @@ class Aplicacion:
     def al_cerrar(self, motivo: str) -> None:
         with self._lock:
             self.enlace, self.firmware, self.seguimiento = None, None, None
+            if self.registro:
+                self.registro.close()
+                self.registro = None
             self.consola.clear()
             self.motores.clear()
         self.emitir(self.estado() | {"aviso": motivo})
@@ -121,6 +130,11 @@ class Aplicacion:
                     self.enlace = PuertoSerie(puerto, self.al_recibir, self.al_cerrar)
                 except Exception as e:
                     raise HTTPException(409, f"No se pudo abrir {puerto}. Cierra el monitor serie del IDE de Arduino y prueba de nuevo. ({e})")
+            REGISTROS.mkdir(exist_ok=True)
+            nombre = f"{datetime.now():%Y%m%d-%H%M%S}_{Path(puerto).name}.txt"
+            self.registro = open(REGISTROS / nombre, "w", encoding="utf-8")
+            aviso = f"# Guardando todo el monitor serie en registros/{nombre}"
+            self.consola.append(aviso)
         self.emitir(self.estado())
 
     def figura(self, p: PedidoFigura) -> Figura:
@@ -146,6 +160,8 @@ class Aplicacion:
                 orden = f.orden_serie() + "\n"
             self.seguimiento = Seguimiento(f)
             self.motores.clear()
+            if self.registro:
+                self.registro.write(f"# {f.orden_serie()}\n")
             self.enlace.escribir(orden)
         self.emitir(self.estado())
 

@@ -149,6 +149,8 @@ Aparece el puerto "demo"; conéctate y pulsa Dibujar.
 5. **Dibujar:** cada lado se pinta mientras el carro lo recorre. La línea azul delgada es el camino real (odometría del carro)
    y el contador dice cuántos lados van. **Parar el carro** lo detiene al instante.
 6. Abajo está el **Monitor serie**: todo lo que imprime el carro y un campo para mandarle órdenes.
+7. Cada conexión se guarda completa en `app/registros/<fecha>_<puerto>.txt` (mismo formato que `datos/`).
+   Ese archivo es el que sirve para revisar un giro que salió mal.
 
 Sin conexión la página no muestra nada; si se desconecta el cable se limpia sola. Mientras está conectada manda el
 latido `.` cada 250 ms; si la página se cierra, el carro se detiene solo en menos de un segundo.
