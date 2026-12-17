@@ -145,6 +145,9 @@ class PuertoSimulado:
 
     def escribir(self, texto: str) -> None:
         texto = texto.strip()
+        if texto.upper().startswith("GUARDAR FIG "):
+            self._al_recibir("GUARDADA " + texto[8:].upper())
+            return
         if "!" in texto and self._parar:
             self._parar.set()
         if texto.upper().startswith("FIG ") and not self._parar:

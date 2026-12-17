@@ -43,6 +43,9 @@ const unsigned long T_FRENO = 250;       // ms con freno antes de apagar salidas
 const unsigned long T_SERVO = 700;       // ms para que la pluma termine de moverse
 const unsigned long T_ENLACE = 850;      // ms sin '.' desde la PC => se detiene
 const unsigned long T_FIGURA_MAX = 400000UL;
+// Sin cable: con una figura guardada en la memoria (GUARDAR), al encender espera esto y arranca sola.
+// Si en ese tiempo llega cualquier dato por el puerto serie (la página conectada), no arranca.
+const unsigned long ESPERA_SIN_CABLE = 5000;
 
 const byte ANGULO_ARRIBA = 30, ANGULO_ABAJO = 20;
 

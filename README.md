@@ -128,12 +128,25 @@ porque el carro sigue por inercia. Si las ruedas patinan o `B` no es exacto, el 
 | `U` / `L` | pluma arriba / abajo |
 | `Z` | reinicia la odometría |
 | `?` | responde `LISTO carro_trazador v1` |
+| `GUARDAR FIG CUADRADO 20 H` | guarda la figura para dibujarla sin cable al encender |
+| `MEMORIA` / `BORRAR` | dice / borra la figura guardada |
 | `S45` | mueve el servo de la pluma a 45° (para encontrar `ANGULO_ARRIBA` y `ANGULO_ABAJO`) |
 
 El log tiene el mismo formato que el de `carro.c` (`ms,nL,nR,x,y,theta,…`, `TRAMO k avance`, `STOP meta`, `SALIDAS OFF`),
 por eso el log viejo del cuadrado sirve para probar la página sin el carro.
 
 La pluma se supone en el centro del eje de las ruedas. Si está adelantada, el dibujo sale desplazado en los giros.
+
+## Dibujar sin cable
+
+1. Con el carro conectado a la página, elige la figura y pulsa **Guardar en el carro (sin cable)**.
+   El carro la graba en su memoria (EEPROM), que no se borra al apagarlo, y responde `GUARDADA FIG …`.
+2. Desconecta el cable USB, pon el carro en el piso y enciéndelo (o pulsa reset).
+3. A los **5 s** empieza a dibujar la figura guardada. Sin cable no se exige el latido de la PC.
+
+Si al encender hay una página conectada, el latido cancela el arranque solo y el carro espera órdenes como siempre.
+Sin cable la página no muestra nada: el trazo solo se ve con el cable puesto. Desde el Monitor serie: `MEMORIA`
+dice qué figura está guardada y `BORRAR` la borra. El tiempo de espera es `ESPERA_SIN_CABLE` en `config.h`.
 
 ## Página
 

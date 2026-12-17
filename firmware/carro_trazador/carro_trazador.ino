@@ -13,7 +13,10 @@
 //   U / L                 pluma arriba / abajo (en reposo)
 //   Z                     reinicia la odometría (en reposo)
 //   ?                     responde LISTO
+//   GUARDAR FIG CUADRADO 20 H   guarda la figura en la EEPROM: al encender sin cable la dibuja sola tras 5 s
+//   BORRAR / MEMORIA      borra la figura guardada / dice cuál es
 //   S45                   mueve el servo a 45° (para encontrar ANGULO_ARRIBA y ANGULO_ABAJO)
+#include <EEPROM.h>
 #include <Servo.h>
 #include <avr/wdt.h>
 #include <util/atomic.h>
@@ -40,6 +43,12 @@ float x, y, h;
 unsigned long tiempo, registro, marca, contacto, inicioFigura, inicioTramo, ultimoPulso[2];
 float recorrido[2];       // cm de cada rueda en el tramo actual
 char linea[40]; uint8_t largo;
+// Figura guardada en la EEPROM: byte 0 = MARCA_EEPROM, desde el 1 la orden ("CUADRADO 20 H").
+const byte MARCA_EEPROM = 0xA7;
+char guardada[34];
+bool sinCable;            // dibujando la figura guardada, sin la PC: no se exige el latido
+bool esperandoArranque;   // cuenta regresiva de ESPERA_SIN_CABLE
+unsigned long inicioEspera;
 
 void izquierda() { ticks[0] += (digitalRead(encB[0]) ? 1 : -1) * SIGNO_ENCODER[0]; }
 void derecha()   { ticks[1] += (digitalRead(encB[1]) ? 1 : -1) * SIGNO_ENCODER[1]; }
@@ -68,7 +77,7 @@ void pluma(bool abajo) {
 }
 
 void terminar(const __FlashStringHelper* motivo) {
-  parar(); if (plumaAbajo) pluma(false); estado = REPOSO;
+  parar(); if (plumaAbajo) pluma(false); estado = REPOSO; sinCable = false;
   Serial.println(motivo);
 }
 
@@ -182,22 +191,58 @@ void control(float dt, unsigned long t) {
 }
 
 // ---- Órdenes -----------------------------------------------------------------
+// Arma la figura de una orden ("CUADRADO 20 H") sin tocar la cadena. false si no sirve.
+bool armarFigura(const char* orden) {
+  char copia[sizeof(guardada)];
+  strncpy(copia, orden, sizeof(copia) - 1); copia[sizeof(copia) - 1] = 0;
+  if (!Director::desdeOrden(copia, figura)) { Serial.println(F("ERROR figura")); return false; }
+  for (uint8_t i = 0; i < figura.n; i++)
+    if (figura.tramos[i].tipo == ARCO && (figura.tramos[i].a <= fabs(D_PLUMA) || radioEje(figura.tramos[i].a, figura.tramos[i].b) <= 1)) {
+      Serial.println(F("ERROR el radio debe ser mayor que la distancia al plumon")); return false;
+    }
+  return true;
+}
+
+void iniciarFigura(const char* orden, unsigned long t) {
+  if (!armarFigura(orden)) return;
+  Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(totalPasos());
+  tramo = sub = nPaso = 0; x = y = h = 0;
+  contacto = inicioFigura = marca = t;
+  long n[2];
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { n[0] = ticks[0]; n[1] = ticks[1]; }
+  prepararPaso(n, t);
+}
+
+void leerMemoria() {
+  guardada[0] = 0;
+  if (EEPROM.read(0) != MARCA_EEPROM) return;
+  for (uint8_t i = 0; i < sizeof(guardada) - 1; i++) { guardada[i] = EEPROM.read(1 + i); if (!guardada[i]) break; }
+  guardada[sizeof(guardada) - 1] = 0;
+}
+void decirMemoria() {
+  if (guardada[0]) { Serial.print(F("MEMORIA FIG ")); Serial.println(guardada); }
+  else Serial.println(F("MEMORIA vacia"));
+}
+
 void ordenLinea(unsigned long t) {
   linea[largo] = 0;
   for (uint8_t i = 0; i < largo; i++) linea[i] = toupper(linea[i]);
   if (estado != REPOSO) { largo = 0; return; }
   if (!strncmp(linea, "FIG ", 4)) {
-    if (!Director::desdeOrden(linea + 4, figura)) { Serial.println(F("ERROR figura")); largo = 0; return; }
-    for (uint8_t i = 0; i < figura.n; i++)
-      if (figura.tramos[i].tipo == ARCO && (figura.tramos[i].a <= fabs(D_PLUMA) || radioEje(figura.tramos[i].a, figura.tramos[i].b) <= 1)) {
-        Serial.println(F("ERROR el radio debe ser mayor que la distancia al plumon")); largo = 0; return;
-      }
-    Serial.print(F("FIGURA ")); Serial.print(figura.nombre); Serial.print(' '); Serial.println(totalPasos());
-    tramo = sub = nPaso = 0; x = y = h = 0;
-    contacto = inicioFigura = marca = t;
-    long n[2];
-    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) { n[0] = ticks[0]; n[1] = ticks[1]; }
-    prepararPaso(n, t);
+    iniciarFigura(linea + 4, t);
+  } else if (!strncmp(linea, "GUARDAR FIG ", 12)) {
+    const char* orden = linea + 12;
+    if (strlen(orden) >= sizeof(guardada)) Serial.println(F("ERROR orden muy larga"));
+    else if (armarFigura(orden)) {
+      EEPROM.update(0, MARCA_EEPROM);
+      for (uint8_t i = 0; i <= strlen(orden); i++) EEPROM.update(1 + i, orden[i]);
+      leerMemoria();
+      Serial.print(F("GUARDADA FIG ")); Serial.println(guardada);
+    }
+  } else if (!strcmp(linea, "BORRAR")) {
+    EEPROM.update(0, 0); leerMemoria(); Serial.println(F("MEMORIA BORRADA"));
+  } else if (!strcmp(linea, "MEMORIA")) {
+    decirMemoria();
   } else if (largo == 1) {
     char c = linea[0];
     if (c == 'U' || c == 'L') pluma(c == 'L');
@@ -213,6 +258,7 @@ void ordenLinea(unsigned long t) {
 void leerSerie(unsigned long t) {
   while (Serial.available()) {
     char c = Serial.read();
+    if (esperandoArranque) { esperandoArranque = false; Serial.println(F("MEMORIA no arranca: hay conexion")); }
     if (c == '!') { if (estado != REPOSO) terminar(F("STOP usuario")); largo = 0; continue; }
     if (c == '.') { contacto = t; continue; }
     if (c == '\n' || c == '\r') { if (largo) ordenLinea(t); continue; }
@@ -239,6 +285,9 @@ void setup() {
   Serial.print(F("Pluma lateral (cm) = ")); Serial.println(L_PLUMA);
   Serial.println(F("ms,nL,nR,x,y,theta,metaX,metaY,refL,refR,vL,vR,errorL,errorR"));
   tiempo = millis();
+  leerMemoria();
+  decirMemoria();
+  if (guardada[0]) { esperandoArranque = true; inicioEspera = millis(); Serial.println(F("MEMORIA arranca sola en 5 s si no hay conexion")); }
   wdt_enable(WDTO_500MS);
 }
 
@@ -262,7 +311,11 @@ void loop() {
   x += ds * cos(h + dh / 2); y += ds * sin(h + dh / 2); h = normal(h + dh);
 
   bool activa = estado != REPOSO;
-  if (activa && t - contacto > T_ENLACE) terminar(F("STOP enlace"));
+  if (esperandoArranque && t - inicioEspera >= ESPERA_SIN_CABLE) {
+    esperandoArranque = false;
+    if (estado == REPOSO) { Serial.println(F("SIN CABLE arranca")); iniciarFigura(guardada, t); sinCable = estado != REPOSO; }
+  }
+  if (activa && !sinCable && t - contacto > T_ENLACE) terminar(F("STOP enlace"));
   else if (activa && t - inicioFigura > T_FIGURA_MAX) terminar(F("STOP tiempo total"));
 
   switch (estado) {

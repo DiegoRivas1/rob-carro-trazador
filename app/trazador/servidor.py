@@ -227,6 +227,21 @@ def crear_app(log_demo: Path | None = None, velocidad_demo: float = 1.0, pluma_s
         app.dibujar(app.figura(p))
         return {"ok": True}
 
+    @api.post("/api/guardar")
+    def guardar(p: PedidoFigura):
+        """Graba la figura en la EEPROM del carro para dibujarla sin cable."""
+        f = app.figura(p)
+        if not app.enlace:
+            raise HTTPException(409, "Conecta el carro para guardarle la figura.")
+        if app.firmware != "v1":
+            raise HTTPException(409, "Guardar en el carro necesita el firmware carro_trazador.")
+        try:
+            Seguimiento(f, app.d, app.l)        # mismo chequeo que al dibujar (radio vs plumón)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        app.enlace.escribir("GUARDAR " + f.orden_serie() + "\n")
+        return {"ok": True, "orden": f.orden_serie()}
+
     @api.post("/api/parar")
     def parar():
         if app.enlace:

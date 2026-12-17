@@ -168,3 +168,18 @@ def test_circulo_con_plumon_de_costado(horario):
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     radios = [math.hypot(x - cx, y - cy) for x, y in p.punta]
     assert max(radios) - min(radios) < 0.05 and radios[0] == pytest.approx(30, abs=0.05)
+
+
+def test_guardar_en_el_carro_con_simulador():
+    from fastapi.testclient import TestClient
+    import time
+    from trazador.servidor import crear_app
+    with TestClient(crear_app(pluma_simulador=-21, velocidad_demo=50)) as c:
+        assert c.post("/api/conectar", json={"puerto": "simulador"}).status_code == 200
+        time.sleep(0.6)
+        r = c.post("/api/guardar", json={"tipo": "cuadrado", "parametros": [10]})
+        assert r.status_code == 200 and r.json()["orden"] == "FIG CUADRADO 10 H"
+        time.sleep(0.2)
+        assert any(l.startswith("GUARDADA FIG CUADRADO 10 H") for l in c.app.state.trazador.consola)
+        assert c.post("/api/guardar", json={"tipo": "circulo", "parametros": [15]}).status_code == 422
+        c.post("/api/desconectar", json={})

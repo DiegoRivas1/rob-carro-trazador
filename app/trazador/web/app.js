@@ -85,6 +85,8 @@ function recibir(m) {
     pintarConexion(m.aviso);
     if (m.conectado && !elegida) pedirVistaPrevia();
   } else if (m.tipo === 'linea') {
+    if (m.texto.startsWith('GUARDADA')) avisar(`Guardada en el carro: ${m.texto.slice(13)}. Desconecta el cable y enciéndelo: a los 5 s empieza a dibujar.`);
+    else if (m.texto.startsWith('ERROR')) avisar(`El carro respondió: ${m.texto}`, 'error');
     const pre = $('consola-texto');
     const abajo = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
     pre.textContent += (pre.textContent ? '\n' : '') + m.texto;
@@ -149,6 +151,7 @@ function pintarEstado() {
   const dibujando = seg && !seg.terminado && !seg.motivo && seg.tramo !== null;
   const soloCuadrado = estado.firmware === 'original' && elegida && elegida.orden !== 'FIG CUADRADO 30 H';
   $('dibujar').disabled = !elegida || dibujando || soloCuadrado;
+  $('guardar').disabled = !elegida || dibujando || estado.firmware !== 'v1';
   $('parar').disabled = !dibujando;
   if (soloCuadrado) avisar('El firmware original solo dibuja el cuadrado de 30 cm horario. Carga carro_trazador para las demás.');
   $('motores-modo').textContent = previa ? 'simulado' : 'en vivo';
@@ -219,6 +222,9 @@ $('previa').addEventListener('click', () => { if (seg && !seg.terminado && !seg.
 $('dibujar').addEventListener('click', async () => {
   previa = null;
   try { await api('/api/dibujar', cuerpoPedido()); avisar(''); } catch (e) { avisar(e.message, 'error'); }
+});
+$('guardar').addEventListener('click', async () => {
+  try { await api('/api/guardar', cuerpoPedido()); avisar('Guardando en el carro…'); } catch (e) { avisar(e.message, 'error'); }
 });
 $('parar').addEventListener('click', () => api('/api/parar', {}).catch((e) => avisar(e.message, 'error')));
 $('consola-form').addEventListener('submit', async (e) => {
