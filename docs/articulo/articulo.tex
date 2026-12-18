@@ -1,0 +1,471 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-nodecimaldot,es-tabla]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figuras/}}
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,frame=single,breaklines=true}
+
+\title{Carro trazador diferencial con compensación geométrica del plumón:\\
+firmware con patrón Builder, odometría y página web de seguimiento}
+\author{Diego Raúl Rivas Huanca\\
+\small Curso de Robótica, Escuela Profesional de Ciencia de la Computación\\
+\small Universidad Nacional de San Agustín de Arequipa\\
+\small \url{https://github.com/DiegoRivas1/rob-carro-trazador}}
+\date{Diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Se presenta un carro de tracción diferencial con Arduino Uno que dibuja figuras sobre
+papel con un plumón montado en un servo. El firmware describe cada figura como una
+secuencia de tramos (avance, giro en el sitio y arco) construida con el patrón
+\emph{Builder}, la ejecuta con un control PI por rueda realimentado con encoders y estima
+la pose por odometría. Una página web en Python, conectada por el puerto serie, dibuja en
+tiempo real la posición estimada sobre un molde elegido por el usuario. El problema
+central del proyecto fue que el plumón no está sobre el eje de las ruedas sino
+$18{,}7$~cm detrás y $2{,}5$~cm al costado. Se derivó una maniobra de esquina (retroceder,
+girar, avanzar) que deja la punta exactamente en el vértice, una corrección del radio
+para los arcos y un método de calibración que obtiene la posición real de la punta a
+partir de una sola esquina dibujada. Tras corregir un error de frenado que sobregiraba
+el carro hasta $122^\circ$, los giros de $90^\circ$ quedaron entre $89{,}7^\circ$ y
+$90{,}0^\circ$; con la calibración final el cuadrado, el círculo y una casa se dibujaron
+cerrando en el punto de partida.
+\end{abstract}
+
+\section{Introducción}
+Un robot trazador (\emph{plotter}) móvil convierte una figura geométrica en movimientos de
+sus ruedas. A diferencia de un plotter cartesiano, el carro no puede moverse en
+cualquier dirección: solo avanza, retrocede y gira, y además la herramienta de dibujo
+casi nunca coincide con el centro de giro. El objetivo del proyecto fue que el carro
+dibujara figuras pedidas por el usuario (cuadrado, triángulo, círculo, polígonos,
+estrella, casa, texto) conectado a una PC o sin cable desde su memoria, y que una página
+web mostrara el avance en vivo.
+
+El artículo resume todo el trabajo: el hardware (Sección~\ref{sec:hw}), la arquitectura del
+firmware y de la página (Sección~\ref{sec:sw}), el modelo cinemático y el control
+(Sección~\ref{sec:control}), la geometría de la compensación del plumón
+(Sección~\ref{sec:geo}), los experimentos con fotos de cada etapa
+(Sección~\ref{sec:exp}) y los dibujos compuestos (Sección~\ref{sec:dibujos}).
+
+\section{Hardware}\label{sec:hw}
+\begin{itemize}
+  \item Arduino Uno (2~KB de SRAM, 1~KB de EEPROM).
+  \item Puente H L298N: \texttt{ENA}=5, \texttt{ENB}=6; entradas izquierda 12/11 y derecha 10/8.
+  \item Dos motores con encoder de cuadratura: canales A en los pines 2 y 3 (interrupción),
+        canales B en 4 y 7. La rueda izquierda da $N_L=1021$ pulsos por vuelta y la derecha
+        $N_R=1048$.
+  \item Ruedas de $4{,}3$~cm de diámetro: $C=4{,}3\pi\approx13{,}5$~cm por vuelta.
+        Separación entre ruedas $B=13{,}5$~cm.
+  \item Servo del plumón: $30^\circ$ arriba, $20^\circ$ abajo, $700$~ms de espera por movimiento.
+  \item Batería propia; el cable USB solo comunica con la PC y puede retirarse en el modo
+        sin cable.
+\end{itemize}
+
+\section{Arquitectura de software}\label{sec:sw}
+
+\subsection{Firmware: patrón Builder y Director}
+Una figura es una lista de \emph{tramos}. Cada tramo tiene un tipo y dos parámetros:
+\texttt{AVANCE} (distancia), \texttt{GIRO} (ángulo), \texttt{ARCO} (radio y ángulo) y
+\texttt{MOVER} (salto con el plumón arriba). La clase \texttt{FiguraBuilder} ofrece
+\texttt{avanzar}, \texttt{girar}, \texttt{arco} y \texttt{horario}; el
+\texttt{Director} traduce una orden de texto en una receta:
+
+\begin{lstlisting}
+FIG CUADRADO 20        -> 4 x (avanzar 20, girar -90)
+FIG POLIGONO 6 15      -> 6 x (avanzar 15, girar -60)
+FIG CIRCULO 10         -> arco(10, 360)
+FIG CASA 30            -> cuadrado + techo equilatero en un solo trazo
+FIG TEXTO ROBOTICA 12  -> generador de letras desde PROGMEM
+FIG CASASOL 30         -> generador de dibujo compuesto
+\end{lstlisting}
+
+La lista admite 24 tramos. Las figuras largas (texto, pino, casa con sol) no caben en
+la SRAM del Uno, así que se producen con \emph{generadores} que leen la fuente o la
+lista de operaciones desde la memoria de programa y entregan un tramo a la vez. El bucle
+principal no distingue entre lista y generador: pide \texttt{siguienteTramo()} a la
+fuente activa. La misma jerarquía está duplicada en Python (\texttt{figuras.py}) para
+la vista previa, y las pruebas verifican que las tablas de ambos lados sean idénticas.
+
+El firmware es una máquina de estados: \texttt{REPOSO}, \texttt{MOVIENDO\_PLUMA},
+\texttt{MOVIENDO}, \texttt{FRENANDO} y \texttt{PAUSA}. Escribe por el puerto serie una
+línea CSV por ciclo (tiempo, pulsos, pose, meta, referencias, velocidades y errores) y
+eventos como \texttt{TRAMO k avance}, \texttt{PLUMA ABAJO} o \texttt{FIGURA FIN}.
+
+\subsection{Modo sin cable}
+\texttt{GUARDAR FIG \ldots} escribe la orden en la EEPROM. Al encender, si en 5~s no
+llega ningún dato por el puerto serie, el carro dibuja la figura guardada; así se
+desconecta el cable sin que su peso o su tensión afecten el trazo.
+
+\subsection{Página web}
+Un servidor FastAPI abre el puerto con pyserial y reenvía cada línea a la página por
+WebSocket. La página (Figura~\ref{fig:pagina}) muestra el molde elegido desde la PC, la
+figura planificada, lo ya pintado y el camino real del eje, más un monitor serie y las
+velocidades de los motores. Mientras no hay conexión no se dibuja nada. Por seguridad,
+el servidor envía un latido ``\texttt{.}'' cada 250~ms y el firmware detiene los motores
+si pasan 850~ms sin recibirlo. Los colores y los tres temas (ámbar, menta y violeta)
+son los de la plataforma web de chifas del autor; la tipografía es Zen Antique para
+títulos y Atkinson Hyperlegible para el texto. Cada conexión se guarda como registro en
+\texttt{app/registros/}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{pagina.png}
+  \caption{Página de seguimiento: selección de figura y puerto, molde, trazo pintado,
+  camino real del eje y monitor serie.}
+  \label{fig:pagina}
+\end{figure}
+
+\section{Modelo cinemático y control}\label{sec:control}
+
+\subsection{Odometría}
+Con $\Delta n_L$ y $\Delta n_R$ pulsos en un ciclo, el avance de cada rueda es
+$d_i = \Delta n_i\,C/N_i$. Para el eje medio del carro
+\begin{equation}
+  \Delta s = \frac{d_L+d_R}{2},\qquad \Delta h = \frac{d_R-d_L}{B},
+\end{equation}
+\begin{equation}
+  x \mathrel{+}= \Delta s\cos\!\left(h+\tfrac{\Delta h}{2}\right),\quad
+  y \mathrel{+}= \Delta s\sin\!\left(h+\tfrac{\Delta h}{2}\right),\quad
+  h \mathrel{+}= \Delta h .
+\end{equation}
+
+\subsection{Control por rueda}
+Cada tramo se convierte en una distancia objetivo por rueda. En un giro en el sitio las
+ruedas recorren $\pm B\theta/2$; en un arco de radio $r$, $(r\mp B/2)\theta$. La referencia
+de velocidad sube en rampa de 2 a 5~cm/s y baja a 3,4~cm/s cerca del final; el tramo se
+corta $0{,}15$~cm antes en avances y $0{,}10$~cm antes en giros y arcos para compensar
+la inercia. La señal de cada motor es
+\begin{equation}
+  u = 11\,v_{\text{ref}} + k_p e + k_i\!\int e\,dt,\qquad k_p=6,\; k_i=12,
+\end{equation}
+con saturación en PWM~190 e integral limitada a 100. Al final se probó también un término
+derivativo, pero quedó en $k_d=0$. Una corrección de sincronía ($2{,}5$) frena a la rueda
+que se adelanta para que ambas terminen a la vez. Si una rueda no se mueve, se le aplica un
+impulso de arranque (75 PWM hacia adelante, 92 en reversa, creciente en 0,16 por ms).
+Si pasan 1,5~s sin pulsos, el carro se detiene con \texttt{Fallo encoder o sentido}.
+
+El freno final pone \texttt{IN1}=\texttt{IN2}=LOW con \texttt{EN}=255, que cortocircuita el
+motor a través del puente. La Sección~\ref{sec:freno} explica por qué no se usa HIGH/HIGH.
+
+\section{Geometría del plumón}\label{sec:geo}
+\subsection{Planteamiento}
+Sea $\mathbf{e}=(x,y)$ el punto medio del eje y $h$ el rumbo. La punta del plumón está en
+coordenadas del carro $(d,l)$: $d$ hacia adelante y $l$ hacia la izquierda. En el mundo,
+\begin{equation}
+  \mathbf{p} = \mathbf{e} + R(h)\begin{pmatrix}d\\ l\end{pmatrix},
+\end{equation}
+donde $R(h)$ es la rotación de ángulo $h$. Con $d\neq0$ o $l\neq0$ un giro en el sitio
+mueve la punta por un arco de radio $\sqrt{d^2+l^2}\approx18{,}9$~cm, que en las primeras
+pruebas dibujó una ``flor'' (Figura~\ref{fig:flor}). Los valores calibrados son
+$d=-18{,}7$~cm (detrás del eje) y $l=2{,}5$~cm.
+
+\subsection{Maniobra de esquina}
+Al terminar un lado la punta está en el vértice $P$ con rumbo $h$. El siguiente lado
+empieza en $P$ con rumbo $h'=h+\theta$. Se busca levantar el plumón, desplazar el eje $s_1$
+en la dirección $\mathbf{u}=(\cos h,\sin h)$, girar $\theta$ en el sitio y desplazarlo
+$s_2$ en la dirección $\mathbf{u}'$, de modo que al bajar el plumón la punta vuelva a $P$.
+La condición es
+\begin{equation}
+  s_1\mathbf{u} + s_2\mathbf{u}' = R(h)\begin{pmatrix}d\\l\end{pmatrix}
+                                 - R(h')\begin{pmatrix}d\\l\end{pmatrix}.
+\end{equation}
+Escrita en el marco del carro ($\mathbf{u}=(1,0)$, $\mathbf{u}'=(c,s)$ con $c=\cos\theta$,
+$s=\sin\theta$):
+\begin{align}
+  v_x &= d(1-c) + l\,s, & v_y &= -d\,s + l(1-c),\\
+  s_2 &= v_y/s, & s_1 &= v_x - s_2\,c .
+\end{align}
+Si $|s|<10^{-3}$ (giro casi nulo o de $180^\circ$) se usa $s_1=v_x$, $s_2=0$, y los giros
+de más de $135^\circ$ se parten en dos mitades. Para la esquina horaria de $90^\circ$
+con los valores calibrados, $s_1=-21{,}2$~cm (retrocede) y $s_2=16{,}2$~cm
+(Figura~\ref{fig:geo}). Esta solución es exacta: no depende de la longitud del lado,
+lo que explica por qué con lados cortos (10~cm) el eje hace un recorrido en forma de
+molinete mientras la punta dibuja un cuadrado limpio (Figura~\ref{fig:molinete}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{geometria_plumon.png}
+  \caption{(a) La punta no está sobre el eje de giro. (b)--(e) Esquina horaria de
+  $90^\circ$: al terminar el lado la punta está en $P$; el eje retrocede
+  $21{,}2$~cm, gira en el sitio y avanza $16{,}2$~cm, y la punta vuelve a $P$ con el
+  nuevo rumbo. Valores de \texttt{maniobra()} con $d=-18{,}7$, $l=2{,}5$~cm.}
+  \label{fig:geo}
+\end{figure}
+
+\subsection{Arcos y círculos}
+Para que la punta recorra una circunferencia de radio $R$, el eje recorre una
+concéntrica de radio $r$. Si el centro está a la izquierda, en coordenadas del carro está
+en $(0,r)$ y la distancia a la punta debe ser $R$: $d^2+(r-l)^2=R^2$. Por eso
+\begin{equation}
+  r = \sqrt{R^2-d^2}\pm l \qquad(+\ \text{arco a la izquierda},\ -\ \text{a la derecha}).
+\end{equation}
+El radio que va del centro a la punta no coincide con el que va al eje; forman el ángulo
+\begin{equation}
+  \varphi = \operatorname{atan2}\!\left(\pm d,\ \sqrt{R^2-d^2}\right),
+\end{equation}
+con signo según el sentido del arco. Antes del arco el carro se alinea girando $\varphi$
+(con la misma maniobra de esquina, así la punta no se mueve), dibuja el arco y luego gira
+$-\varphi$. Sin este paso el círculo quedaba con el centro desplazado unos 20~cm del
+previsto en la simulación. Como $r$ requiere $R>|d|$, los círculos deben tener radio
+mayor que 18,7~cm medido desde la punta, o bien el radio del eje se vuelve imaginario.
+
+\subsection{Calibración con una esquina}\label{sec:calib}
+Si la punta real está en $(d+\delta d,\ l+\delta l)$ y el firmware usa $(d,l)$, al
+terminar el lado 1 (rumbo $0$) la punta queda desplazada $(\delta d,\delta l)$ y al
+empezar el lado 2 (rumbo $-90^\circ$) queda desplazada $R(-90^\circ)(\delta d,\delta l)=
+(\delta l,-\delta d)$. Se miden en el papel:
+\begin{itemize}
+  \item $A$: cuánto más allá del final del lado 1 empieza el lado 2, medido a lo largo
+        del lado 1: $A=\delta l-\delta d$.
+  \item $C$: cuánto se adelanta el inicio del lado 2, medido a lo largo del lado 2:
+        $C=\delta d+\delta l$.
+\end{itemize}
+Despejando,
+\begin{equation}
+  D_{\text{nuevo}} = D - \frac{A-C}{2},\qquad L_{\text{nuevo}} = L + \frac{A+C}{2}.
+\end{equation}
+La regla práctica: si $A$ y $C$ tienen signos opuestos el error está en $D$; si tienen el
+mismo signo, en $L$. La Figura~\ref{fig:esq_teoria} muestra cómo se mueve la esquina al
+variar cada parámetro.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{esquina_segun_plumon.png}
+  \caption{Esquemas que se hicieron antes de la prueba: posición de la esquina dibujada
+  cuando $D$ o $L$ configurados difieren de los reales.}
+  \label{fig:esq_teoria}
+\end{figure}
+
+\section{Experimentos}\label{sec:exp}
+
+\subsection{Primer cuadrado y análisis del registro}
+El registro del firmware original (\texttt{cuadrado\_horario\_01}) mostraba que la
+odometría cerraba el cuadrado con menos de 1~cm de error. Con el nuevo firmware el
+primer cuadrado mostró un sobregiro marcado en las esquinas horarias
+(Figura~\ref{fig:primer}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{pagina_primer_cuadrado.jpg}
+  \caption{Primer cuadrado con el nuevo firmware visto en la página: sobregiro en la
+  segunda esquina.}
+  \label{fig:primer}
+\end{figure}
+
+\subsection{El error de frenado}\label{sec:freno}
+Las pruebas de giro de $90^\circ$ en sentido horario terminaban en $-101^\circ$,
+$-117^\circ$ y $-122^\circ$, con un ``jalón'' brusco. En el CSV se vio que tras
+\texttt{STOP meta} la rueda izquierda seguía a unos 22~cm/s: el freno con
+\texttt{IN1}=\texttt{IN2}=HIGH no frenaba ese canal del L298N y la rueda se disparaba
+hacia adelante. Al cambiarlo por LOW/LOW con \texttt{EN}=255, cinco giros terminaron entre
+$89{,}7^\circ$ y $90{,}0^\circ$.
+
+\subsection{La flor: el plumón fuera del eje}
+Con el giro corregido, el dibujo sobre papel todavía se veía como una flor
+(Figura~\ref{fig:flor}): la odometría era correcta para el eje, pero la punta describe un
+arco en cada giro. Una primera versión de la maniobra suponía el plumón adelante; al
+confirmar que estaba detrás se invirtió el signo de $d$.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.40\linewidth}
+    \includegraphics[width=\linewidth]{flor.jpg}
+    \caption{Sin compensación.}
+    \label{fig:flor}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.57\linewidth}
+    \includegraphics[width=\linewidth]{rayas_foto.jpg}
+    \caption{Con compensación, lado de 10 cm.}
+    \label{fig:molinete}
+  \end{subfigure}
+  \caption{(a) Cada giro en el sitio arrastra la punta por un arco de unos 19~cm. (b) En la
+  página: el cuadrado pintado (verde) y el camino del eje (azul) en forma de molinete,
+  producto de retroceder, girar y avanzar en cada esquina.}
+\end{figure}
+
+\subsection{Fallo en reversa}
+Las maniobras exigen retroceder, y en reversa la rueda izquierda a veces no arrancaba:
+el carro se detenía con \texttt{Fallo encoder o sentido} (Figura~\ref{fig:fallo}). Se
+añadió el impulso de arranque a todos los pasos, más margen de PWM y un tiempo de 1,5~s
+sin pulsos. La causa de fondo resultó ser probablemente un cable flojo en
+\texttt{D11}$\to$\texttt{IN2}, que se ajustó.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{cuadrado10_fallo.jpg}
+  \caption{Detención por falta de pulsos en un retroceso, antes de revisar el cableado.}
+  \label{fig:fallo}
+\end{figure}
+
+\subsection{Calibración de la punta}
+Se dibujó una esquina con distintos valores y se midieron $A$ y $C$ sobre la foto
+(Tabla~\ref{tab:calib}, Figura~\ref{fig:esquinas}).
+
+\begin{table}[H]
+  \centering
+  \caption{Corridas de calibración con una esquina horaria. $A$ y $C$ medidos en el papel.}
+  \label{tab:calib}
+  \begin{tabular}{rrrrrrl}
+    \toprule
+    \multicolumn{2}{c}{Configurado (cm)} & \multicolumn{2}{c}{Medido (cm)} &
+    \multicolumn{2}{c}{Calculado (cm)} & \\
+    \cmidrule(lr){1-2}\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+    $D$ & $L$ & $A$ & $C$ & $D$ & $L$ & Observación \\
+    \midrule
+    $-17{,}0$ & $4{,}0$  & $-0{,}7$ & $-7{,}9$ & $-20{,}6$ & $-0{,}3$ & \\
+    $-17{,}0$ & $3{,}5$  & $+0{,}4$ & $-8{,}9$ & $-21{,}6$ & $-0{,}7$ & \\
+    $-20{,}6$ & $-0{,}3$ & $+5{,}6$ & $+0{,}1$ & $-23{,}4$ & $2{,}6$  & giro de $95^\circ$, inconsistente\\
+    $-18{,}5$ & $4{,}0$  & $-1{,}3$ & $-1{,}7$ & $-18{,}7$ & $2{,}5$  & giro de $87^\circ$, valor final\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+La tercera corrida no siguió a las dos primeras: el giro salió de $95^\circ$ y la
+diferencia se atribuyó a la repetibilidad de la maniobra más que a la posición de la
+punta. La cuarta se hizo además sin el cable USB, para descartar que su tensión moviera
+el carro, y dio el par final $D=-18{,}7$, $L=2{,}5$. Un error de unos $\pm3^\circ$ en el
+giro desplaza la esquina tanto como 1~cm de error en $D$, así que la calibración tiene
+una incertidumbre de ese orden.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.24\linewidth}
+    \includegraphics[width=\linewidth]{esquina_17_4.jpg}
+    \caption{$-17$ / $4$}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.24\linewidth}
+    \includegraphics[width=\linewidth]{esquina_17_35.jpg}
+    \caption{$-17$ / $3{,}5$}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.24\linewidth}
+    \includegraphics[width=\linewidth]{esquina_206.jpg}
+    \caption{$-20{,}6$ / $-0{,}3$}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.24\linewidth}
+    \includegraphics[width=\linewidth]{esquina_185_4.jpg}
+    \caption{$-18{,}5$ / $4$}
+  \end{subfigure}
+  \caption{Esquinas de calibración ($D$ / $L$ configurados). El punto rojo marca dónde
+  empezó el trazo.}
+  \label{fig:esquinas}
+\end{figure}
+
+\subsection{Cuadrado y círculo calibrados}
+Con $D=-18{,}7$ y $L=2{,}5$ el cuadrado y el círculo cerraron en su punto de partida
+(Figura~\ref{fig:final}). Queda un pequeño error que se reparte a lo largo de la figura,
+pero el plumón termina donde empezó.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}{0.27\linewidth}
+    \includegraphics[width=\linewidth]{carro_cuadrado.jpg}
+    \caption{Carro y cuadrado.}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.41\linewidth}
+    \includegraphics[width=\linewidth]{cuadrado_final.jpg}
+    \caption{Cuadrado.}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.27\linewidth}
+    \includegraphics[width=\linewidth]{circulo_final.jpg}
+    \caption{Círculo.}
+  \end{subfigure}
+  \caption{Figuras con la calibración final.}
+  \label{fig:final}
+\end{figure}
+
+\section{Dibujos compuestos}\label{sec:dibujos}
+
+\subsection{Casa}
+\texttt{FIG CASA} dibuja un cuadrado y un techo equilátero en un solo trazo. Salió
+correctamente en el carro (Figura~\ref{fig:casa}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.45\linewidth]{casa_foto.jpg}
+  \caption{Casa dibujada por el carro (cuadro tomado del video de la prueba).}
+  \label{fig:casa}
+\end{figure}
+
+\subsection{Texto ``ROBOTICA''}
+Las letras A, B, C, I, O, R y T se definieron en una rejilla de $4\times6$ solo con
+segmentos rectos: \texttt{P(x,y)} traza y \texttt{S(x,y)} salta con el plumón arriba. Con
+letras de 12~cm la palabra mide unos $92\times12$~cm, requiere 66 giros y la simulación
+estima 17,2~min (Figura~\ref{fig:robotica}). Para que el firmware y la vista previa
+coincidan, un giro de exactamente $180^\circ$ se fuerza siempre a $+\pi$. Este dibujo se
+simuló pero no se confirmó en el carro.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{robotica_plan.png}
+  \caption{Plan de ``ROBOTICA'' con letras de 12~cm.}
+  \label{fig:robotica}
+\end{figure}
+
+\subsection{Pino: un intento fallido}
+La silueta de un pino en una rejilla de $6\times12$ ($15\times30$~cm, 4,1~min simulados)
+tiene muchos giros agudos. En el papel salió torcida: cada esquina suma un pequeño
+error de ángulo y de posición, y con ángulos agudos la maniobra es larga. La lección fue
+preferir figuras con pocos giros y ángulos amplios.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{pino_plan.png}
+  \caption{Plan del pino. En el carro el resultado salió torcido.}
+\end{figure}
+
+\subsection{Casa con sol}
+Para el dibujo final se propusieron tres diseños hechos con cuadrados, triángulos y
+círculos (Figura~\ref{fig:opciones}); se eligió la opción A a 30~cm: contorno de casa
+con techo, línea del techo, puerta y un sol de 20~cm de radio separado de la casa
+(Figura~\ref{fig:casasol}). La simulación estima 5,6~min, frente a unos 9 y 15~min
+de las opciones B y C.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{casa_opciones.png}
+  \caption{Opciones de diseño A, B y C.}
+  \label{fig:opciones}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{casasol_plan.png}
+  \caption{Plan de la casa con sol (opción A, 30~cm).}
+  \label{fig:casasol}
+\end{figure}
+
+\section{Validación del software}
+Hay 47 pruebas automáticas en \texttt{app/tests/test\_nucleo.py}. Verifican que la fuente,
+el pino y la casa con sol sean iguales en firmware y en Python, que las esquinas cierren
+con la punta desplazada, que los círculos queden centrados, el guardado en EEPROM, el
+seguimiento de la página y un simulador del puerto serie que permite probar la página
+sin el carro (\texttt{--simulador}).
+
+\section{Conclusiones}
+\begin{itemize}
+  \item El mayor error no vino del control sino de la geometría: con la herramienta a
+        19~cm del eje, un giro en el sitio arruina el dibujo. La maniobra
+        retroceder--girar--avanzar resuelve cualquier ángulo de forma exacta.
+  \item El método de calibración con una sola esquina da $D$ y $L$ con dos medidas
+        en el papel; su precisión está limitada por la repetibilidad del giro.
+  \item Un detalle eléctrico, el modo de freno del L298N, causaba sobregiros de hasta
+        $32^\circ$. Revisar los registros CSV fue lo que permitió encontrarlo.
+  \item Separar figura (Builder), fuente de tramos (lista o generador) y ejecución
+        permitió añadir texto y dibujos compuestos sin agotar la SRAM del Arduino Uno.
+  \item Como trabajo futuro: medir el giro con un giroscopio para reducir el error
+        acumulado en figuras con muchos vértices, como el pino o el texto.
+\end{itemize}
+
+\end{document}
